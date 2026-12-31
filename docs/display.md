@@ -39,7 +39,8 @@ response is empty.
 
 ## Interpreting part state
 
-Send `part display state` on a native control connection.
+Inspect the **Board** tab or send `part display state` in a
+[separate native session](verification.md#native-control).
 
 | Counter | What it counts |
 | --- | --- |

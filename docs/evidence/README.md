@@ -2,7 +2,7 @@
 
 These captures show the unmodified factory application running in emulation
 on Apple Silicon macOS. They predate the custom ST77916 model and serve as
-independent references for the factory tests.
+independent references for the [factory tests](../verification.md#factory-acceptance).
 Keep the original PNGs unchanged. Physical validation is pending.
 
 ## Original run on 31 December 2026
@@ -43,7 +43,7 @@ A later run of the same image in the interactive emulator produced
 `9-Burn/Burn operation instructions/JC3636F318_V1.0.bin` from the
 [GUITION archive][zip]. The firmware SHA-256 digest is
 `06ea060e3bdc13fb0d24d276c26ba07de89e2e52dfe32b8f6859d406bafbfe6f`.
-See the [hardware notes](../hardware.md) for the
+See the [hardware notes](../hardware.md#reconciling-the-sources) for the
 archive digest and discrepancies between sources.
 
 [release]: https://github.com/espressif/esp-emulator/releases/tag/v1.7.0

@@ -41,7 +41,7 @@ accepts a touch release.
 Dial and touch events share a queue so a tap cannot overtake an earlier turn.
 For a quick tap the host requests a 143 ms hold. Timing starts after the
 emulator accepts the press, so command latency cannot shorten the hold.
-Interactive timing can vary. Use native scripts
+Interactive timing can vary. Use [native scripts](verification.md#native-control)
 for repeatable sequences in virtual time.
 
 The host uses wall time for command deadlines and stale status detection.
@@ -77,4 +77,4 @@ local machine.
 | Node.js 26 host and Vite browser client | Both Rust and Node.js prototypes drove the factory timer. TypeScript lets the host and browser share types and tools. The Rust prototype used less host memory. Revisit a compiled host or native desktop if memory use or distribution warrants it. |
 | Foreground host and complete frames | A daemon would let clients attach to a persistent session. Sending only changed rows would save bandwidth but require resynchronisation after reloads or lost updates. Revisit these options if sessions need to outlive the host terminal or frame traffic becomes a bottleneck. |
 | Native scripts and host tests | Native scripts expose bus traffic and virtual time independently of the viewer. They require separate emulator launches. Consider pytest-embedded when tests also need to flash hardware, reset boards and discover serial ports. |
-| ESP-IDF diagnostic and Rust probes | ESP-IDF exercises interrupts and display writes. Rust polling checks a second toolchain. A separate interrupt probe tracks a known failure. The factory image exercises a real application but requires a vendor download and lacks diagnostic event records. |
+| ESP-IDF diagnostic and Rust probes | ESP-IDF exercises interrupts and display writes. Rust polling checks a second toolchain. A separate interrupt probe tracks a [known failure](verification.md#rust-interrupt-control). The factory image exercises a real application but requires a vendor download and lacks diagnostic event records. |
