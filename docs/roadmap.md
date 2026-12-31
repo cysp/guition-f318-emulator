@@ -2,16 +2,15 @@
 
 ## Before hardware arrives
 
-1. **Investigate the Rust interrupt failure.** Compare the GPIO interrupt
-   latch, handler dispatch and UART responses with the polling and ESP-IDF
-   results. Replace the [expected timeout](verification.md#rust-interrupt-control)
-   only after observing the handler run and the guest answer the next
-   serial challenge.
-2. **Test source-level debugging.** Use a merged image built outside this
+1. **Test source-level debugging.** Use a merged image built outside this
    repository and its matching ELF file. With upstream tools, stop at a
    breakpoint, inspect a peripheral operation, continue and restart. Record
    what happens to host deadlines during a halt before adding debugger
    controls to the viewer.
+2. **Retest Rust GPIO dispatch when upstream changes.** Check the
+   [S31 interrupt matrix](verification.md#rust-interrupt-control) with
+   unmodified firmware. Keep the timeout control until the handler runs
+   and the guest answers the next UART challenge without intervention.
 
 Add small, public diagnostic programs as individual drivers need them.
 
