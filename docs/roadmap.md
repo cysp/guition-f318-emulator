@@ -2,19 +2,12 @@
 
 ## Before hardware arrives
 
-1. **Isolate the SPI routing discrepancy.** The diagnostic configures
-   [D0 on GPIO14](display.md#interpreting-part-state), but the trace reports
-   GPIO11. Compare the guest GPIO matrix, the part’s declared pins and the
-   reported lines with I²C disabled, then enabled. Change one pin at a time.
-   Before rejecting mismatched transfers, show that a known-good setup
-   works, a deliberate miswire fails and restoring the wiring restores the
-   original result.
-2. **Investigate the Rust interrupt failure.** Compare the GPIO interrupt
+1. **Investigate the Rust interrupt failure.** Compare the GPIO interrupt
    latch, handler dispatch and UART responses with the polling and ESP-IDF
    results. Replace the [expected timeout](verification.md#rust-interrupt-control)
    only after observing the handler run and the guest answer the next
    serial challenge.
-3. **Test source-level debugging.** Use a merged image built outside this
+2. **Test source-level debugging.** Use a merged image built outside this
    repository and its matching ELF file. With upstream tools, stop at a
    breakpoint, inspect a peripheral operation, continue and restart. Record
    what happens to host deadlines during a halt before adding debugger
@@ -37,7 +30,9 @@ Confirm flash and PSRAM capacities. Apply the same stimuli to the emulator
 and the board, state the tolerances and keep physical measurements separate
 from the [emulator captures](evidence/README.md).
 
-- **Display** — use an asymmetric colour pattern to check orientation, row
+- **Display** — check [SPI2 D on GPIO11 and GPIO14](display.md#spi-routing)
+  before and after touch bus setup with a hardware-safe guest. Use an
+  asymmetric colour pattern to check orientation, row
   offset and inversion. Measure backlight and TE timing.
 - **Input** — measure contact polarity, pulse width and bounce. Check touch
   coordinates, interrupt timing and release.

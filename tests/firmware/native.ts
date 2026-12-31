@@ -30,6 +30,7 @@ const request = v.object({
         cs_keep_active: v.boolean(),
         lsb_first: v.boolean(),
         tx_lines: number,
+        line_pins: v.array(number),
         rx_len: number,
         tx: bytes,
       }),
@@ -40,6 +41,7 @@ const event = v.object({
   part: v.string(),
   msg: v.partial(
     v.object({
+      Register: v.object({ claims: v.array(v.unknown()) }),
       ChipReset: v.never(),
       GpioLevel: v.object({ pin: number, level: v.boolean() }),
       PwmState: v.object({ pin: number, high_ns: number }),

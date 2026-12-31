@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import boardConfig from "../../board.json" with { type: "json" };
 import { diagnostic, want, image, frameNames } from "./diagnostic.ts";
@@ -36,6 +36,47 @@ const plan = [
   marker(want[9]),
   delay(100),
 ];
+
+function spiRouting(t: TestContext, stdout: string, trace: Trace) {
+  const pins = stdout.match(/^SPI pins .+$/gm) ?? [];
+  assert.equal(pins.length, 2);
+  for (const row of pins) {
+    t.diagnostic(row);
+    // S31 matrix function 1, then output selectors for CK, CS, D, Q, WP and HOLD.
+    assert.match(row, / 12:1\/53 13:1\/62 14:1\/55 15:1\/54 16:1\/57 17:1\/56$/);
+  }
+  assert.match(pins[1] ?? "", /^SPI pins 11:1\/68 /);
+
+  const registration = trace.find((e) => e.part === "display" && e.msg.Register);
+  assert.partialDeepStrictEqual(registration?.msg.Register?.claims, [
+    {
+      what: {
+        Spi: { clk_pin: 12, cs_pin: 13, mosi_pin: 14, miso_pin: 15, wp_pin: 16, hd_pin: 17 },
+      },
+    },
+  ]);
+
+  // GPIO11 can also select SPI2 D until touch takes it for SCL.
+  const firstRead = trace.findIndex((e) => e.part === "touch" && e.msg.BusRequest?.op.I2c);
+  assert(firstRead >= 0);
+  spiLines(t, trace.slice(0, firstRead), "before");
+  spiLines(t, trace.slice(firstRead), "after");
+}
+
+function spiLines(t: TestContext, trace: Trace, phase: "before" | "after") {
+  const reports = new Set<string>();
+  const widths = new Set<number>();
+  for (const { part, msg } of trace) {
+    const spi = msg.BusRequest?.op.Spi;
+    if (part !== "display" || !spi) continue;
+    widths.add(spi.tx_lines);
+    reports.add(`${phase} I2C, TX${spi.tx_lines} [${spi.line_pins.join(",")}]`);
+    if (phase === "after")
+      assert.deepEqual(spi.line_pins, spi.tx_lines === 1 ? [14, 15] : [14, 15, 16, 17]);
+  }
+  for (const report of reports) t.diagnostic(report);
+  assert.deepEqual(widths, new Set([1, 4]));
+}
 
 function traceCheck(lines: Trace) {
   for (const pin of [9, 18]) {
@@ -121,6 +162,7 @@ void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) 
   assert.deepEqual(records(stdout), want);
   for (const name of frameNames) assert(pixels(name).equals(image(name)), name);
   traceCheck(trace);
+  spiRouting(t, stdout, trace);
 
   // An extra write can leave the visible pixels unchanged.
   const extra = trace.find((e) => e.msg.BusRequest?.op.Spi);
