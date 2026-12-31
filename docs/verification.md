@@ -155,9 +155,11 @@ count is nonzero, white touch points and the unchanged background. Keep
 touch probes clear of the fixed markers.
 
 The bus trace checks reset, backlight PWM, pulses, I²C requests and replies,
-and SPI phases. Misrouting TE must change the second `ready` value to zero.
+and SPI phases. Compare the guest’s `SPI pins` readback with the display
+claim and [line reports before and after I²C setup](display.md#spi-routing).
+Misrouting TE must change the second `ready` value to zero.
 Moving touch SDA to GPIO26 must cause `ESP_ERR_INVALID_RESPONSE` without
-a request reaching the touch part. See [SPI routing limits](display.md#interpreting-part-state).
+a request reaching the touch part.
 
 ## Rust interrupt control
 

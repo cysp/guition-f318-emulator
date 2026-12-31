@@ -75,6 +75,17 @@ static void start_panel(void) {
   ESP_ERROR_CHECK(ledc_channel_config(&backlight));
 }
 
+// Read back the mux function and matrix output selector on each pad.
+static void report_spi_pins(void) {
+  printf("SPI pins");
+  for (int p = 11; p <= 17; p++) {
+    gpio_io_config_t io;
+    ESP_ERROR_CHECK(gpio_get_io_config(p, &io));
+    printf(" %d:%u/%u", p, (unsigned)io.fun_sel, (unsigned)io.sig_out);
+  }
+  printf("\n");
+}
+
 void app_main(void) {
   usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 512,
                                          .tx_buffer_size = 512};
@@ -106,6 +117,7 @@ void app_main(void) {
                                        .flags = SPI_DEVICE_HALFDUPLEX};
   ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &cfg, &panel));
 
+  report_spi_pins();
   tx(17, (uint8_t[]){0}, 1);
   vTaskDelay(125);
   tx(58, (uint8_t[]){85}, 1);
@@ -129,6 +141,7 @@ void app_main(void) {
   i2c_master_dev_handle_t touch;
   ESP_ERROR_CHECK(i2c_master_bus_add_device(i2c, &device, &touch));
 
+  report_spi_pins();
   uint8_t id;
   ESP_ERROR_CHECK(
       i2c_master_transmit_receive(touch, (uint8_t[]){167}, 1, &id, 1, 50));

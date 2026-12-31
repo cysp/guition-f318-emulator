@@ -48,16 +48,50 @@ Inspect the **Board** tab or send `part display state` in a
 | `vendor` | Writes to nonzero command banks selected by `0xF0`. The model records them without simulating analogue effects. |
 | `pad_mismatches` | Nonempty transfers whose [reported transmit pins][lines] differ from the board definition. A valid write still takes effect. |
 
-[esp-emu routes SPI by chip select][claim]. A correct image alone cannot
-verify the data pins. On Apple Silicon, factory V1.0 quad transfers reported
-`[14, 15, 16, 17]`. The [ESP-IDF diagnostic](../firmware/diagnostic/main/main.c)
-configured those same pins, but the trace reported `[11, 15, 16, 17]` for
-quad transfers and `[11, 15]` for single-line transfers. Both guests rendered
-correctly.
+### SPI routing
 
-Keep D0 on GPIO14 until the discrepancy is understood. A test that swaps
-D2 and D3 in the reported pin list increments `pad_mismatches` while
-preserving the red test pixel.
+Keep D0 on GPIO14 as specified by [GUITION][pins]. [esp-emu routes SPI
+by chip select][claim]. A single reported D0 cannot describe every pad
+selected for the signal.
+
+Run `npm run build`, `npm run guests` and `npm run diagnostic`. The
+[guest](../firmware/diagnostic/main/main.c) prints each GPIO as
+`pin:mux/output` before the initial writes and after touch bus setup.
+On Apple Silicon with esp-emu 1.7.0, GPIO14 read `1/55` both times
+([matrix output SPI2 D][signals]). The SPI2 D input also read back as
+matrix GPIO14 in a separate register check. The display registered CS on GPIO13,
+SCK on GPIO12 and D0–D3 on GPIO14–17 throughout.
+
+| Diagnostic writes | GPIO11 | Single-line report | Quad report |
+| --- | --- | --- | --- |
+| Initial pixels, before I²C setup | `0/256` | 11, 15 | 11, 15, 16, 17 |
+| Redraws after touch ID read | `1/68` | 14, 15 | 14, 15, 16, 17 |
+
+[Function 0 on GPIO11 selects SPI2 D directly][mux]. Switching just that
+pad to function 1 before the first write (`PIN_FUNC_SELECT(IO_MUX_GPIO11_REG,
+FUNC_GPIO11_GPIO11)` from `soc/io_mux_reg.h`) yielded `1/256` and D0 = 14
+even without I²C. Touch setup then selected I²C0 SCL (68). Factory V1.0
+reported D0 = 14 at both widths through boot. The diagnostic checks the
+unambiguous reports after setup and logs the earlier choice.
+
+For a negative control, change only display D0 in `dist/board/board.json`
+to 26 and rerun the same test before and after rebuilding the board.
+
+```sh
+node --test --test-name-pattern ESP-IDF tests/firmware/diagnostic.test.ts
+npm run build
+node --test --test-name-pattern ESP-IDF tests/firmware/diagnostic.test.ts
+```
+
+The registered MOSI check fails on 26 despite six correct frames and
+passes again on 14. Moving only guest D0 to 26 instead failed the GPIO14
+readback check while preserving the frames.
+Moving only the declared CS to 26 lost both initial and dial pixels and
+the guest reported no TE pair.
+
+Treat mismatches as diagnostic. Rejecting them would discard valid writes
+before touch setup. These observations establish neither physical pad
+levels nor how the emulator chooses among simultaneous routes.
 
 ## Independent checks
 
@@ -84,6 +118,9 @@ transfer of 7,200 bytes. In the emulated factory trace, a full frame of
 first byte of a pixel survives an odd-length chunk. These sizes describe
 emulator traffic. Physical bus timing remains unmeasured.
 
+[pins]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_peripherals.yaml#L48-L74
+[mux]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/io_mux_reg.h#L206-L207
+[signals]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/include/soc/gpio_sig_map.h#L119-L149
 [guition]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/setup_device.c#L13-L25
 [driver]: https://github.com/espressif/esp-iot-solution/blob/c11ca5c4fa016dea344ae7c9d65df53037ca27cf/components/display/lcd/esp_lcd_st77916/esp_lcd_st77916_spi.c#L140-L158
 [stock]: https://github.com/espressif/esp-emulator/blob/b6a3fa9c29d4c1f4ae53bf5849239dbc34f92b08/examples/parts/co5300/src/lib.rs#L169-L195
