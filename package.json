@@ -9,7 +9,8 @@
     "build": "node tools/build.ts",
     "test": "node --test tools/assembly.test.ts && ./rust.sh cargo test --locked --manifest-path parts/Cargo.toml",
     "check": "tsc && oxlint --type-aware --deny-warnings tools tests && oxfmt --check tools tests && ./rust.sh cargo fmt --all --manifest-path parts/Cargo.toml -- --check",
-    "verify": "npm run check && npm test"
+    "verify": "npm run check && npm test",
+    "factory": "node --test tests/firmware/factory.test.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

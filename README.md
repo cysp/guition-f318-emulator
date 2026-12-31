@@ -13,3 +13,5 @@ You’ll need **Node.js 26** and **npm**, plus the tools for your platform.
 ./setup.sh --no-factory
 npm run verify
 ```
+
+Run `./setup.sh` and `npm run factory` to test the GUITION V1.0 image.
