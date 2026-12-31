@@ -10,6 +10,7 @@ You’ll need **Node.js 26** and **npm**, plus the tools for your platform.
 - **x86-64 Linux** — build tools, dosfstools, Git, curl, tar, unzip and `shasum`
 
 The diagnostic builds also need Python 3.13 with venv, CMake and Ninja.
+The browser tests use Chrome.
 
 ```sh
 ./setup.sh --no-factory
@@ -20,3 +21,4 @@ npm run verify
 Run `./setup.sh` and `npm run factory` to test the GUITION V1.0 image.
 
 Use `FIRMWARE=/path/to/merged.bin node dist/host/main.ts --headless` for a terminal session.
+For the browser viewer, run `npm run dev` and open the URL in your terminal.

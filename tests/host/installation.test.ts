@@ -51,6 +51,7 @@ void test("relocated installation runs from a clean home without development too
     "node_modules",
     "package.json",
     "resources",
+    "web",
   ]);
   assert.deepEqual(readdirSync(join(install, "resources")), ["card.img"]);
   assert.deepEqual(readdirSync(join(install, "node_modules")), ["ws"]);

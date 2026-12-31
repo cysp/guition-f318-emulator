@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { Session } from "./session.ts";
+import { viewer } from "./viewer.ts";
 
 const { values } = parseArgs({ options: { headless: { type: "boolean" } } });
 const root = resolve(import.meta.dirname, "..");
@@ -42,4 +43,9 @@ if (values.headless) {
     if (process.stdout.writableLength || process.stderr.writableLength)
       setTimeout(() => process.exit(), 1000).unref();
   }
-} else throw Error("Use --headless");
+} else {
+  const server = await viewer(session, resolve(root, "web"));
+  console.log("GUITION F318 · " + server.origin);
+  await finish.promise;
+  await server.close();
+}

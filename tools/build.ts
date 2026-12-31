@@ -68,3 +68,9 @@ writeFileSync("dist/package.json", JSON.stringify({ private: true, type: "module
 cpSync("node_modules/ws", "dist/node_modules/ws", { recursive: true });
 
 cpSync("host", "dist/host", { recursive: true });
+
+execFileSync(
+  "node_modules/.bin/vite",
+  ["build", "web", "--outDir", "../dist/web", "--emptyOutDir"],
+  { stdio: "inherit" },
+);

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>GUITION F318</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <span class="icon"></span>
+      <h1>GUITION F318</h1>
+      <span class="hint optional">ESP32-S31</span>
+      <span id="status" role="status">Connecting</span>
+      <button id="reset" disabled>Reset chip</button>
+      <button id="restart" disabled>Restart</button>
+    </header>
+
+    <main>
+      <section aria-label="Device">
+        <div class="row">
+          <div role="group" aria-label="Display mode">
+            <button data-mode="device" aria-pressed="true">Device</button>
+            <button data-mode="panel" aria-pressed="false">Panel only</button>
+            <button data-mode="raw" aria-pressed="false">Inspect pixels</button>
+          </div>
+          <span class="hint optional">360 × 360 · ST77916</span>
+        </div>
+
+        <div class="screen device" id="screen">
+          <canvas
+            width="360"
+            height="360"
+            tabindex="0"
+            aria-label="Emulated display. Focus to turn with arrow keys."
+          ></canvas>
+        </div>
+
+        <div class="row controls">
+          <button id="a" disabled>← A</button>
+          <span class="hint">Scroll to turn · Drag to touch</span>
+          <button id="b" disabled>B →</button>
+        </div>
+        <output id="last"></output>
+      </section>
+
+      <aside>
+        <div class="row">
+          <h2>Inspector</h2>
+          <span class="hint" id="time">esp-emu 1.7.0</span>
+        </div>
+
+        <div role="group" aria-label="Inspection views">
+          <button aria-pressed="true" data-tab="serial" title="Firmware console">Console</button>
+          <button aria-pressed="false" data-tab="diagnostics" title="Emulator diagnostics">
+            Emulator
+          </button>
+          <button aria-pressed="false" data-tab="stats" title="Peripheral state">Board</button>
+          <button aria-pressed="false" data-tab="history" title="Submitted inputs">Inputs</button>
+        </div>
+
+        <div>
+          <div class="row">
+            <b id="label">Firmware console</b>
+            <button id="pause">Pause view</button>
+          </div>
+          <pre tabindex="0" id="log"></pre>
+          <p id="warning"></p>
+        </div>
+
+        <div class="row">
+          <span class="hint" id="role"></span>
+          <button id="yield" disabled>Pass control</button>
+        </div>
+        <p>
+          Reset keeps the virtual peripherals. Restart boots a fresh copy of the selected image.
+        </p>
+      </aside>
+    </main>
+
+    <script type="module" src="/viewer.ts"></script>
+  </body>
+</html>
