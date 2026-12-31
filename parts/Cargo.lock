@@ -475,6 +475,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "st77916"
+version = "0.1.0"
+dependencies = [
+ "esp-part",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"

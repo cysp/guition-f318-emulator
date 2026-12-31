@@ -1,5 +1,5 @@
 [workspace]
-members = ["cst816", "init_stub", "sscm110100"]
+members = ["st77916", "cst816", "init_stub", "sscm110100"]
 resolver = "2"
 
 [workspace.dependencies]

@@ -12,7 +12,7 @@ const stock = ".local/esp-emu-1.7.0-examples";
 const modules = new Map([
   ["potentiometer.wasm", stock + "/analog"],
   ["ws2812.wasm", stock + "/ws2812"],
-  ["co5300.wasm", stock + "/mosaico"],
+  ["st77916.wasm", built],
   ["cst816.wasm", built],
   ["sscm110100.wasm", built],
   ["init_stub.wasm", built],

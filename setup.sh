@@ -59,7 +59,7 @@ base=https://github.com/espressif/esp-emulator/releases/download/v1.7.0
 fetch "$emu_sha" native.tgz "$base/esp-emu-1.7.0-$host.tar.gz"
 fetch 87b65cdad9fa4187509f9a9f31f2eb5fa1a655662e2864ed8ce9d77d59e0f52f examples.tgz "$base/esp-emu-1.7.0-examples.tar.gz"
 tar xzf native.tgz --strip-components=1 "esp-emu-1.7.0-$host/esp-emu"
-tar xzf examples.tgz esp-emu-1.7.0-examples/{mosaico/co5300,button/pushbutton,analog/potentiometer,ws2812/ws2812}.wasm
+tar xzf examples.tgz esp-emu-1.7.0-examples/{button/pushbutton,analog/potentiometer,ws2812/ws2812}.wasm
 
 if [[ "$factory" == yes ]]; then
   if [[ -z "$archive" ]]; then
