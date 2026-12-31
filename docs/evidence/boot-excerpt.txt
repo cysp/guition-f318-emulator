@@ -1,0 +1,15 @@
+I (414) esp_psram: Found 16MB PSRAM device
+I (487) esp_psram: SPI SRAM memory test OK
+I (24) ES8389: Inited :44100,2,16 mode:STD
+I (25) ES8389: ES8389 init OK, mode:STD volume:70 mic gain:20 dB
+I (50) FS: TF Card : SDHC 64MB
+I (50) IO: Load FreeType font once at boot: /fonts/font.ttf
+E (50) VFS: /sdcard/fonts/font.ttf does not exist, no permits for creation
+E (50) IO: Font file not found: /fonts/font.ttf
+[WARN  periph::pads::rmt] RMT: TX ch3 DMA mode requested — not modelled
+I (1022) GRAM_TE: GPIO TE sync enabled on GPIO19 (falling edge)
+I (1423) CST816: IC id: 181
+I (1423) CST816: LCD touch panel create success, version: 1.0.3
+E (1590) IO: Failed to open mjpeg file:/night7/boot.mjpeg.
+I (1602) GUI: BOOT_FINISHED
+E (2230) IO: Failed to open mjpeg file:/clockbg/default_timer_bg.mjpeg.

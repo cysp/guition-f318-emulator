@@ -1,0 +1,40 @@
+{
+  "parts": {
+    "a": {
+      "module": "pushbutton.wasm",
+      "pins": {
+        "A": 3
+      }
+    },
+    "b": {
+      "module": "pushbutton.wasm",
+      "pins": {
+        "A": 2
+      }
+    },
+    "ring": {
+      "module": "ws2812.wasm",
+      "pins": {
+        "DIN": 61
+      }
+    },
+    "battery": {
+      "module": "potentiometer.wasm",
+      "pins": {
+        "W": 51
+      }
+    },
+    "display": {
+      "module": "co5300.wasm",
+      "pins": {
+        "CS": 13,
+        "SCK": 12,
+        "D0": 14,
+        "D1": 15,
+        "D2": 16,
+        "D3": 17,
+        "TE": 19
+      }
+    }
+  }
+}
