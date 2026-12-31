@@ -50,9 +50,21 @@ Inspect the **Board** tab or send `part display state` in a
 
 ### SPI routing
 
-Keep D0 on GPIO14 as specified by [GUITION][pins]. [esp-emu routes SPI
-by chip select][claim]. A single reported D0 cannot describe every pad
-selected for the signal.
+Keep D0 on GPIO14. The [vendor archive](hardware.md#reconciling-the-sources)
+shows two separate paths from U1 on sheet `S31` to FPC2 on sheet `PWR`
+(`6-Schematic diagram/JC3636F318_PWR.pdf`).
+
+| U1 pin | GPIO | Board connection | FPC2 pin |
+| --- | --- | --- | --- |
+| 21 | 14 | RN4 (22 Ω) to `LCD_QSPI_D0` | 10 |
+| 17 | 11 | `TP_SCL`, shared with `HAPTIC_SCL` (U13 pin 2 on `CONN`) | 4 |
+
+The [BSP][pins] and `ESP-IDF_6.1.0/demo/main/device/pinconfig.h` agree.
+The archived ESP32-S31 datasheet (p. 105) lists SPI2 D as a native
+function of GPIO11. That explains why the pad can appear in the trace
+even though the schematic takes it to the touch clock. [esp-emu routes
+SPI by chip select][claim]. A single reported D0 cannot describe every
+pad selected for the signal.
 
 Run `npm run build`, `npm run guests` and `npm run diagnostic`. The
 [guest](../firmware/diagnostic/main/main.c) prints each GPIO as
