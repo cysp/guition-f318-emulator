@@ -11,6 +11,7 @@ You’ll need **Node.js 26** and **npm**, plus the tools for your platform.
 
 The diagnostic builds also need Python 3.13 with venv, CMake and Ninja.
 The browser tests use Chrome.
+Install shfmt and clang-format for source formatting checks.
 
 ```sh
 ./setup.sh --no-factory

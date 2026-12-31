@@ -1,0 +1,87 @@
+name: Test
+
+on:
+  pull_request:
+    paths-ignore: &prose
+      - README.md
+      - AGENTS.md
+      - 'docs/*.md'
+      - docs/evidence/README.md
+  push:
+    branches: [main]
+    paths-ignore: *prose
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: Prepare FAT16 and source formatters
+        run: |
+          if ! command -v mkfs.fat || ! command -v clang-format; then
+            sudo apt-get update
+            sudo apt-get install -y dosfstools clang-format
+          fi
+
+          curl -fsSL --retry 3 --create-dirs https://github.com/mvdan/sh/releases/download/v3.12.0/shfmt_v3.12.0_linux_amd64 -o .local/bin/shfmt
+          echo "d9fbb2a9c33d13f47e7618cf362a914d029d02a6df124064fff04fd688a745ea  .local/bin/shfmt" | sha256sum -c -
+          chmod +x .local/bin/shfmt
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .local/idf
+            .local/idf-tools/tools
+            .local/ccache
+            ~/.cache/pip
+          key: idf-${{ runner.os }}-${{ hashFiles('tools/idf.sh') }}
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .local/cargo/git
+            .local/cargo/registry
+            .local/espflash.zip
+            parts/target
+            firmware/esp-hal/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust.sh', 'tools/esp-hal.sh', 'parts/Cargo.lock', 'firmware/esp-hal/Cargo.lock') }}
+      - name: Build ESP-IDF alongside the board, quick checks and Rust guests
+        env:
+          IDF_CCACHE_ENABLE: '1'
+          CCACHE_DIR: ${{ github.workspace }}/.local/ccache
+          CCACHE_COMPILERCHECK: content
+        run: |
+          version=4.12.1
+          archive=ccache-$version-linux-x86_64
+          curl -fsSL --retry 3 "https://github.com/ccache/ccache/releases/download/v$version/$archive.tar.xz" -o "$RUNNER_TEMP/ccache.tar.xz"
+          echo "742e6a6e17c0a060046874eece2949b221c228e1119698a4c6e0b096cbc87152  $RUNNER_TEMP/ccache.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/ccache.tar.xz" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/$archive:$PATH"
+          ccache --zero-stats
+
+          setsid bash tools/idf.sh > "$RUNNER_TEMP/idf.log" 2>&1 &
+          idf=$!
+          trap 'kill -- "-$idf" 2>/dev/null || true' EXIT
+          ./setup.sh --no-factory
+          npm run check
+          npm test
+          bash tools/esp-hal.sh
+          trap - EXIT
+          wait "$idf" || { tail -100 "$RUNNER_TEMP/idf.log"; exit 1; }
+          ccache --show-stats
+      - run: npm run integration
