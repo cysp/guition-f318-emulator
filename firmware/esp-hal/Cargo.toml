@@ -1,0 +1,14 @@
+[package]
+name = "f318-hal"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+critical-section = "=1.2.0"
+esp-hal = { version = "=1.3.0", features = ["esp32s31", "unstable"] }
+esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32s31"] }
+esp-println = { version = "=0.19.0", features = ["esp32s31", "uart"], default-features = false }
+
+[profile.release]
+opt-level = "s"
+debug = 1

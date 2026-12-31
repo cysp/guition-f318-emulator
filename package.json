@@ -1,0 +1,38 @@
+{
+  "name": "f318",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "node tools/build.ts",
+    "test": "node --test tools/assembly.test.ts tests/host/session.test.ts && ./rust.sh cargo test --locked --manifest-path parts/Cargo.toml",
+    "check": "tsc && oxlint --type-aware --deny-warnings tools host shared web tests && npm run format -- --check",
+    "verify": "npm run check && npm test && npm run integration",
+    "integration": "node --test --test-concurrency=2 tests/browser/ordering.test.ts tests/browser/viewer.test.ts tests/firmware/diagnostic.test.ts tests/host/guest.test.ts tests/host/installation.test.ts",
+    "factory": "node --test --test-concurrency=1 tests/firmware/factory.test.ts tests/browser/factory.test.ts",
+    "guests": "bash tools/idf.sh && bash tools/esp-hal.sh",
+    "diagnostic": "node --test tests/firmware/diagnostic.test.ts tests/host/guest.test.ts",
+    "dev": "node dist/host/main.ts",
+    "browser": "node --test tests/browser/viewer.test.ts tests/browser/ordering.test.ts",
+    "installed": "node --test tests/host/installation.test.ts",
+    "format": "bash tools/format.sh"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pngjs": "6.0.5",
+    "@types/ws": "8.18.2",
+    "oxfmt": "0.85.0",
+    "oxlint": "1.100.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "playwright-core": "1.66.1",
+    "pngjs": "7.0.0",
+    "typescript": "7.1.2",
+    "valibot": "1.6.0",
+    "vite": "8.4.6"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  }
+}

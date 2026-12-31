@@ -1,0 +1,219 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { test } from "node:test";
+
+import boardConfig from "../../board.json" with { type: "json" };
+import { diagnostic, want, image, frameNames } from "./diagnostic.ts";
+import { cmd, snap, serial, run, wait, delay, i2c, type Trace } from "./native.ts";
+
+const marker = (line: string) =>
+  wait(line.split(" ").slice(0, 3).join(" "), line === want[0] ? "2s" : "500ms");
+
+const plan = [
+  marker(want[0]),
+  serial("Q"),
+  marker(want[1]),
+  snap("zero"),
+  cmd("part dial input b"),
+  marker(want[2]),
+  marker(want[3]),
+  snap("one"),
+  cmd("part dial input a"),
+  marker(want[4]),
+  marker(want[5]),
+  snap("again"),
+  cmd("part touch input down:261,151"),
+  marker(want[6]),
+  snap("down"),
+  cmd("part touch input move:152,267"),
+  marker(want[7]),
+  snap("moved"),
+  cmd("part touch input up"),
+  marker(want[8]),
+  snap("up"),
+  delay(150),
+  serial("Z"),
+  marker(want[9]),
+  delay(100),
+];
+
+function traceCheck(lines: Trace) {
+  for (const pin of [9, 18]) {
+    assert.deepEqual(
+      lines
+        .map((e) => e.msg.GpioLevel)
+        .filter((g) => g?.pin === pin)
+        .map((g) => g?.level),
+      [false, true],
+    );
+  }
+  assert(lines.some((e) => e.msg.PwmState?.pin === 7 && e.msg.PwmState.high_ns > 0));
+
+  const inputs = lines
+    .filter((e) => e.part === "dial" && e.msg.PulseDrive)
+    .map((e) => e.msg.PulseDrive);
+  assert.deepEqual(
+    inputs,
+    [2, 3].map((pin) => ({ first_level: false, pin, widths_ns: [75000000] })),
+  );
+
+  const samples: string[] = [];
+  for (const { write, read } of i2c(lines, "touch", 0, 0x15)) {
+    const id = samples.length === 0;
+    assert.deepEqual(write, id ? [167] : [2]);
+    assert.equal(read.length, id ? 1 : 5);
+    const sample = read.join(",");
+    if (samples.at(-1) !== sample) samples.push(sample);
+  }
+  assert.deepEqual(samples, ["181", "1,1,5,0,151", "1,0,152,1,11", "0,0,0,0,0"]);
+
+  const writes = lines
+    .filter((e) => e.part === "display" && e.msg.BusRequest)
+    .map((e) => e.msg.BusRequest?.op.Spi);
+  const ops = [
+    [17, 0],
+    [58, 85],
+    [33, 0],
+    [41, 0],
+  ];
+
+  for (const [i, [x, y, h, l]] of (
+    [
+      [179, 180, 248, 0],
+      [180, 180, 7, 224],
+      [180, 180, 0, 31],
+      [180, 180, 7, 224],
+      [261, 151, 255, 255],
+      [261, 151, 0, 0],
+      [152, 267, 255, 255],
+      [152, 267, 0, 0],
+    ] as const
+  ).entries()) {
+    if (i === 2) ops.push([53, 0]);
+    ops.push(
+      [42, x >> 8, x & 255, x >> 8, x & 255],
+      [43, y >> 8, y & 255, y >> 8, y & 255],
+      [44, h, l],
+    );
+  }
+
+  assert.equal(writes.length, ops.length);
+  for (const [i, [reg, ...bytes]] of ops.entries()) {
+    const s = writes[i];
+    assert(s);
+    assert.deepEqual(s.cmd, { bits: 8, lines: 1, data: [reg === 44 ? 50 : 2] });
+    assert.deepEqual(s.addr, { bits: 24, lines: 1, data: [0, reg, 0] });
+    assert.deepEqual(
+      [s.bus, s.dummy_cycles, s.cs_keep_active, s.lsb_first, s.tx_lines, s.rx_len, s.tx],
+      [2, 0, false, false, reg === 44 ? 4 : 1, 0, bytes],
+    );
+  }
+}
+
+function records(text: string) {
+  const tagged = text.match(/^[^\n]*@F1[^\n]*(?:\n|$)/gm) ?? [];
+  for (const line of tagged) assert.match(line, /^@F1 [0-9]+ [a-z]+(?: -?[0-9]+){3}\r?\n$/);
+  return tagged.map((line) => line.trimEnd());
+}
+
+void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) => {
+  const { stdout, pixels, trace } = run(t, diagnostic, plan, { console: "usb-jtag" });
+  assert.deepEqual(records(stdout), want);
+  for (const name of frameNames) assert(pixels(name).equals(image(name)), name);
+  traceCheck(trace);
+
+  // An extra write can leave the visible pixels unchanged.
+  const extra = trace.find((e) => e.msg.BusRequest?.op.Spi);
+  assert(extra);
+  assert.throws(() => traceCheck([...trace, extra]), assert.AssertionError);
+  assert.throws(() => records("info " + want[0] + "\n"), assert.AssertionError);
+  assert.throws(() => records(want[0]), assert.AssertionError);
+});
+
+function testBoard() {
+  const board = structuredClone(boardConfig);
+  for (const p of Object.values(board.parts)) p.module = resolve("dist/board", p.module);
+  return board;
+}
+
+void test("misrouted touch SDA prevents the guest reading the ID", (t) => {
+  const board = testBoard();
+  board.parts.touch.pins.SDA = 26;
+
+  const { stdout, trace } = run(t, diagnostic, [wait("i2c_master_transmit_receive", "1s")], {
+    board,
+    console: "usb-jtag",
+  });
+
+  assert.match(stdout, /ESP_ERR_INVALID_RESPONSE/);
+  assert.match(stdout, /expression: i2c_master_transmit_receive\(touch/);
+  assert(!trace.some((e) => e.part === "touch" && e.msg.BusRequest));
+  assert.deepEqual(records(stdout), []);
+});
+
+void test("misrouted TE prevents readiness with two edges", (t) => {
+  const board = testBoard();
+  board.parts.display.pins.TE = 26;
+
+  const { stdout } = run(t, diagnostic, [marker(want[0]), delay(20)], {
+    board,
+    console: "usb-jtag",
+  });
+  assert.deepEqual(records(stdout), ["@F1 0 ready 181 0 0"]);
+});
+
+function rustSteps(input: string) {
+  return [
+    wait("READY V1", "3s"),
+    serial("Q"),
+    wait("D13 RX 51"),
+    cmd(input),
+    delay(180),
+    serial("Z"),
+    wait("D13 RX 5a", "40ms"),
+    delay(20),
+  ];
+}
+
+function halLines(s: string) {
+  const lines = s.match(/^[^\n]*D13 [^\n]*(?:\n|$)/gm) ?? [];
+  for (const line of lines) assert.match(line, /^D13 [^\r\n]+\r?\n$/);
+  return lines.map((line) => line.trimEnd());
+}
+
+const ready = ["D13 HAL READY V1", "D13 RX 51"];
+
+void test("esp-hal polling observes both edges and responds after release", (t) => {
+  const { stdout } = run(t, ".local/poll.bin", rustSteps("part dial input b"), {
+    console: "uart0",
+  });
+  assert.deepEqual(halLines(stdout), [...ready, "D13 LOW true", "D13 LOW false", "D13 RX 5a"]);
+});
+
+void test("esp-hal falling IRQ limitation isolated with upstream pushbutton", (t) => {
+  for (const pin of [3, 2, 3]) {
+    const board = {
+      parts: {
+        btn: {
+          module: resolve(".local/esp-emu-1.7.0-examples/button/pushbutton.wasm"),
+          pins: { A: pin },
+        },
+      },
+    };
+    const failure =
+      pin === 2
+        ? /Script: failed at step 7 \(wait-serial\): 'D13 RX 5a' did not appear within 40ms/
+        : undefined;
+    const { stdout, trace } = run(t, ".local/isr.bin", rustSteps("part btn input press"), {
+      board,
+      console: "uart0",
+      ...(failure && { failure }),
+    });
+
+    assert.deepEqual(halLines(stdout), pin === 2 ? ready : [...ready, "D13 RX 5a"]);
+    assert.deepEqual(
+      trace.filter((e) => e.part === "btn" && e.msg.GpioDrive).map((e) => e.msg.GpioDrive),
+      [{ pin, level: false }],
+    );
+  }
+});

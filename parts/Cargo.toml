@@ -1,0 +1,6 @@
+[workspace]
+members = ["st77916", "cst816", "init_stub", "sscm110100"]
+resolver = "2"
+
+[workspace.dependencies]
+esp-part = { git = "https://github.com/espressif/esp-emulator", rev = "b6a3fa9c29d4c1f4ae53bf5849239dbc34f92b08" }
