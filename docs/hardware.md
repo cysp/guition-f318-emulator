@@ -1,53 +1,135 @@
-# GUITION JC3636F318 hardware reference
+# F318 hardware and emulation limits
 
-The [F318 archive][zip] includes the red model’s instructions, pp. 3–8, and the `6-Schematic diagram` sheets below. Several drawings date from 2025. Confirm the delivered revision before relying on any pin assignment.
+[board.json](../board.json) defines the virtual wiring. The
+[factory experiment](evidence/README.md) shows which paths worked for one
+compiled image. The board revision, electrical behaviour and physical timing
+still need to be checked on hardware.
 
-| Concern | F318 evidence and consequence |
-| --- | --- |
-| Package and power | The booklet and drawing agree on **66 × 26 mm**. The booklet estimates 160 g. `P_PWR` shows a TP4055 charger, two-pin 1.25 mm connector and power switch. The [manufacturer][gy] specifies a battery interface. No independent alarm RTC was apparent. |
-| Screen | [GUITION][gy] gives a 45.68 mm active diameter, ST77916 display and CST816-family touch. [The 0.3.0 release][changes] uses QSPI and CST816S. The 360 × 360 layout can carry over from the F118, with a new pin map. |
-| Audio | `P_ES8389` shows separate MIC1 and MIC2 feeding an ES8389 codec, stereo output at CN3 (PJ-342) and a mono NS4150B amplifier feeding U24. GUITION advertises a fitted speaker. |
-| Controls | `CONN` shows a DRV2605L driving an LRA on the touch I²C bus. The manual describes vibration on timer expiry. The [F318 configuration][devices] puts the encoder on GPIO3/2 and 12 WS2812 pixels on GPIO61, shared with BOOT. [Touch SDA/SCL move to 10/11 and backlight to 7][pins]. |
-| Memory | The [red listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM and the `S31` sheet names NRV32. [Espressif lists 16 and 32 MB respectively for NRV16 and NRV32][soc]. Check PSRAM at boot. |
+## Reconciling the sources
 
-## Supply voltage
+The [GUITION archive][zip] contains the red model’s booklet (pp. 3–8),
+drawings under `6-Schematic diagram` and ESP-IDF examples. All four parts of
+the download matched the [manifest][manifest]. The assembled ZIP was
+157,822,497 bytes with SHA-256 digest
+`2e29ad94dea315d70b7489c2d05243254174242f8653eb3ebed7395eeb700209`.
 
-The [P_PWR drawing][zip] places R14/R21 (15 kΩ and 10 kΩ) across VCC_OUT. At 3.7 V the ideal divider draws 148 µA and presents 1.48 V to the ADC. USB can supply that switched rail, so model the rail voltage separately from battery charge.
+The original investigation compared GUITION’s [peripherals][early] and
+[devices][early-dev] at `d23715b`. The table uses the [pin map][pins] and
+[device configuration][devices] from the board support package (BSP) at
+`df479fe`. GUITION marks this configuration as unverified on hardware.
+
+| Component | Published sources | Emulator behaviour and open questions |
+| --- | --- | --- |
+| Memory | The [red model listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM. Sheet `S31` names NRV32. [Espressif][soc] lists 16 MB PSRAM for NRV16 and 32 MB for NRV32. | Factory V1.0 tested 16 MiB of PSRAM in esp-emu. Confirm the capacity on the delivered board. |
+| Display | [GUITION][gy] specifies a 45.68 mm active diameter. [BSP release 0.3.0][changes] pairs a QSPI display with CST816S touch. | The factory firmware uses a 360 × 360 window and the tearing effect (TE) signal on GPIO19. See the [display profile](display.md). |
+| I²C | The BSP assigns touch to bus 0 and audio to bus 1. The ZIP demo swaps controller numbers on the same pins. The touch configuration lists 0x2A. | Factory scans found 7-bit addresses 0x15 and 0x5A on bus 0 and 0x10 on bus 1. The virtual parts bind to SDA and SCL pins so the guest can choose its controllers. |
+| SDMMC | The BSP selects slot 1. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The emulator uses slot 0. |
+| LEDs | Twelve WS2812 LEDs share GPIO61 with BOOT. The BSP drives them without DMA. | The stock decoder listens on GPIO61. The factory firmware requests RMT DMA, which esp-emu 1.7.0 does not implement. |
 
 ## Dial
 
-The [CONN drawing][zip] shows the [Alps SSCM110100][alps] detector. Direction depends on which contact pulses. A and B are independent contacts.
+Sheet `CONN` identifies the [Alps SSCM110100][alps]. Each direction closes
+one independent contact. A quadrature sequence would produce different
+counts in GUITION’s decoders.
 
-### Host replay of the actual decoders
+The [virtual dial](../parts/sscm110100/src/lib.rs) pulls A (GPIO3) or B
+(GPIO2) low for 75 ms. Successive pulses start at least 120 ms apart.
+These intervals are simulation defaults. If a pulse would start six or
+more periods in the future, the part drops it and increments `dropped`.
+The `sent` counter includes pulse requests made before a chip reset.
+It cannot tell you how many turns the guest registered.
 
-I compiled just the C sampling functions with Clang on the Mac. I replaced GPIO reads with input sequences and recorded count changes, leaving each state machine intact. The GUITION F118 and F318 ZIPs contain **byte-identical** `demo/components/knob/iot_knob.c` files. I compared their `knob_handler` with [Espressif knob 1.1.0][kn] and the [GUITION 0.3.0 board test’s independent sampler][kt]. Both versions of `knob_handler` used `DEBOUNCE_TICKS=1`. The shared GUITION source had SHA-256 `ea55891282c10f4da491e19fd6504a8e2ed4e1660b8edc979ada61fb7f069d00`. Initial levels were high/high, direction reversal off. For exact replay, encode the pair as 2A + B. The five traces in table order were `331111333`, `332222333`, `3331333`, `3333111111` and `331111000022223333`.
+### Comparing the decoders
 
-| Injected sequence, A then B | F118 and F318 ZIP demos | GUITION board test | Stock Espressif knob |
-| --- | ---: | ---: | ---: |
-| A pulse, 11 → 01 → 11 | −1 | −1 | 0 |
-| B pulse, 11 → 10 → 11 | +1 | +1 | 0 |
-| A low for one sample, then high | −1 | 0 | 0 |
-| A held low at end of trace | 0 | 0 | 0 |
-| Quadrature control, 11 → 01 → 00 → 10 → 11 | 0 | 0 | +2 |
+The replay used Clang to compile the C decoders and supplied synthetic
+GPIO samples in place of hardware reads. The F118 and F318 archives contain
+identical `demo/components/knob/iot_knob.c` files with SHA-256 digest
+`ea55891282c10f4da491e19fd6504a8e2ed4e1660b8edc979ada61fb7f069d00`.
+The GUITION demos and [Espressif knob 1.1.0][kn] used one debounce tick.
 
-The stock decoder responded to the quadrature control. For the directional pulses, installing the stock component without GUITION’s special handling would silently lose turns. The [board test selects its own sampler][kinit] on both models. Its 3 ms timer requires two low samples and emits on release. That filters a short glitch but can miss narrow pulses. The ZIP demos sample every 2 ms with one debounce tick. They accepted the single-sample glitch. Measure the shortest pulse during a fast turn before choosing thresholds. The replay verifies software behaviour only, with no assumption about how often a physical switch bounces.
+Both inputs started high, with direction reversal disabled. Each digit
+encodes one sample as `2A + B`. The last three columns show the change in count.
+
+| Stimulus | Samples | GUITION demos | [BSP test][kt] | Espressif knob |
+| --- | --- | ---: | ---: | ---: |
+| A pulse | 331111333 | −1 | −1 | 0 |
+| B pulse | 332222333 | +1 | +1 | 0 |
+| One low sample on A | 3331333 | −1 | 0 | 0 |
+| A still held | 3333111111 | 0 | 0 | 0 |
+| Quadrature control | 331111000022223333 | 0 | 0 | +2 |
+
+The [BSP test][kinit] samples every 3 ms and requires two low samples
+before release. The ZIP demos sample every 2 ms. A short pulse can therefore
+register in one decoder and disappear in another. The replay cannot establish
+contact bounce or minimum physical pulse width.
+
+## Touch
+
+The [CST816 part](../parts/cst816/src/lib.rs) uses SDA on GPIO10, SCL on
+GPIO11, INT on GPIO8 and active-low reset on GPIO9. Read register `0xA7`
+for ID `0xB5`. A read from `0x02` returns the contact count followed by
+big-endian X and Y coordinates. A read from zero returns the 15-byte report
+used by the factory firmware. Continued reads share one sample.
+
+The part samples one contact every 10 ms of virtual time and pulses INT low
+for 1 ms when the sample changes. A tap between scans can disappear. Release
+reports zero contacts. Reset clears the reported sample and suppresses reads.
+Gesture, pressure and additional contact fields stay at zero. Unsupported
+register operations increment `unsupported` and return a NACK.
+
+## Power and haptics
+
+The 66 × 26 mm enclosure houses a switched supply. Sheet `P_PWR` shows a
+TP4055 charger and a 15 kΩ / 10 kΩ divider (R14/R21) across VCC_OUT. At
+3.7 V the ideal divider draws 148 µA and presents 1.48 V. USB can also
+supply this rail. The virtual potentiometer provides an ADC voltage on
+GPIO51. The emulator does not model battery charge.
+
+Sheet `CONN` pairs a DRV2605L with a linear resonant actuator. The
+[register stubs](../parts/init_stub/src/lib.rs) for the DRV2605L and ES8389
+store bytes independently. Selecting haptic register `0x1A`, reading zero
+and writing `0x80` demonstrates I²C communication. Neither stub simulates
+the physical effects of those writes.
 
 ## Audio wiring
 
-**Verify the audio wiring before enabling I²S.** [GUITION’s 0.3.0 configuration][pins] sets MCU output/input to **47/45** and is marked hardware-unverified. Both `P_CONN` and `P_ES8389` together trace **45/47**. The [ZIP][zip] agrees with the drawings in `ESP-IDF_6.1.0/demo/main/device/pinconfig.h` lines 39–42, `demo/main/music/music.c` lines 40–41 and 92–93, and `ES8389/main/mic.c` lines 95–96. A reversal could drive the codec’s output. Check continuity first and leave MCLK disabled because the drawing shows R22 linking it to I²S data.
+**Resolve GPIO45 and GPIO47 before driving I²S.** The two sources reverse
+the data pins. The wrong assignment could make the MCU drive the codec’s
+output. Check continuity and leave MCLK disabled until you know whether R22
+connects it to a data line.
 
-### F318 jack and speaker
+| Source | MCU DOUT | MCU DIN |
+| --- | --- | --- |
+| [BSP][pins] | GPIO47 | GPIO45 |
+| Sheets `P_CONN` and `P_ES8389`, [ZIP examples][zip] | GPIO45 | GPIO47 |
 
-The [Everest ES8389][es89] supports stereo recording and playback. Follow **`JC3636F318_P_ES8389.pdf`** in [GUITION’s archive][zip] to see what reaches the enclosure.
+The relevant examples are `ESP-IDF_6.1.0/demo/main/device/pinconfig.h`
+(lines 39–42), `demo/main/music/music.c` (40–41 and 92–93) and
+`ES8389/main/mic.c` (95–96). The factory firmware logged 44.1 kHz, 16-bit
+stereo. The BSP defaults to 48 kHz.
 
-- **One shared programme.** LOUTP and ROUTP feed the PJ-342 socket CN3. Its switched contacts feed equal 10 kΩ resistors R55/R56, summing left and right into the mono NS4150B. Expect inserting a plug to disconnect the speaker signal. Equal, opposite-polarity content will cancel in the sum. Test with left-only, right-only and inverted-channel clips before depending on the switching. There is no independent speaker feed here for prompts over separate jack music.
-- **Load matters.** Each channel has 22 µF and 33 Ω in series (C13/C15, R11/R13). For an ideal voltage source and resistive load `R`, midband gain is `R/(R+33)` and the high-pass corner is `1/(2π × 22 µF × (R+33))`. A 32 Ω load gives **−6.2 dB and 111 Hz** versus **−0.03 dB and 0.72 Hz** at 10 kΩ. These are circuit estimates. Use a high-impedance input for music even though the codec advertises headphone drive.
+### Speaker and headphones
 
-### Microphone capture
+On `P_ES8389`, LOUTP and ROUTP feed the PJ-342 jack (CN3). The jack switches
+feed the mono NS4150B amplifier and speaker U24 through equal 10 kΩ
+resistors R55/R56. This predicts that inserting a plug disconnects the
+speaker and that equal signals of opposite phase cancel in the mono mix.
 
-MIC1 and MIC2 feed separate ES8389 inputs. The [archive’s][zip] `ESP-IDF_6.1.0/ES8389/main/mic.c` lines 24–30 and 198–235 read two 16 kHz channels but draw the waveform from whichever has higher energy in each 512-frame window. Record the raw channels separately and excite each opening in turn. Check for silent or duplicated channels, then repeat with the speaker, haptics and encoder active. A moving waveform cannot establish channel separation, beamforming or echo cancellation.
+For each 22 µF / 33 Ω series output and an ideal resistive load R, the
+estimated gain is R/(R+33) and the corner frequency is
+1/(2π × 22 µF × (R+33)), with R in ohms. At 32 Ω the estimates are
+−6.2 dB and 111 Hz. At 10 kΩ they are −0.03 dB and 0.72 Hz.
 
-**Source fingerprint.** All four parts of `JC3636F318_knob_EN.zip` matched [GUITION’s manifest][manifest]. The assembled file was 157,822,497 bytes, SHA-256 `2e29ad94dea315d70b7489c2d05243254174242f8653eb3ebed7395eeb700209`.
+### Microphones
+
+MIC1 and MIC2 feed separate [ES8389][es89] inputs. In the ZIP,
+`ES8389/main/mic.c` (lines 24–30 and 198–235) reads two 16 kHz channels
+but plots only the higher-energy channel in each 512-frame window.
+
+Check both raw channels independently. The [part ABI][abi] supports
+interleaved slots, but the host WAV interface is mono and the
+[stock ES8311][audio] repeats one microphone signal. A mono loopback
+could hide channel duplication.
 
 [alps]: https://tech.alpsalpine.com/e/products/detail/SSCM110100/
 [changes]: https://components.espressif.com/components/guition/guition_boards/changelog?language=zh
@@ -62,3 +144,7 @@ MIC1 and MIC2 feed separate ES8389 inputs. The [archive’s][zip] `ESP-IDF_6.1.0
 [rd]: https://www.guition.com/esp32s31-display-module-/f3-esp32s31-1-8-inch-knob-red
 [soc]: https://documentation.espressif.com/esp32-s31_datasheet_en.pdf#page=16
 [zip]: https://pan.jczn1688.com/directlink/1/HMI%20display/JC3636F318_knob_EN.zip
+[audio]: https://github.com/espressif/esp-emulator/blob/v1.7.0/examples/parts/es8311/src/lib.rs
+[abi]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/PART_ABI.md
+[early]: https://github.com/Guition-JC/Guition/blob/d23715b686b78299f9a5d0e3278a1c534198ca75/components/board/guition_boards/jc3636f318/board_peripherals.yaml
+[early-dev]: https://github.com/Guition-JC/Guition/blob/d23715b686b78299f9a5d0e3278a1c534198ca75/components/board/guition_boards/jc3636f318/board_devices.yaml

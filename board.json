@@ -1,16 +1,22 @@
 {
   "parts": {
-    "a": {
-      "module": "pushbutton.wasm",
-      "pins": {
-        "A": 3
-      }
+    "touch": {
+      "module": "cst816.wasm",
+      "pins": { "SDA": 10, "SCL": 11, "INT": 8, "RST": 9 }
     },
-    "b": {
-      "module": "pushbutton.wasm",
-      "pins": {
-        "A": 2
-      }
+    "haptic": {
+      "module": "init_stub.wasm",
+      "addr": "0x5a",
+      "pins": { "SDA": 10, "SCL": 11 }
+    },
+    "codec": {
+      "module": "init_stub.wasm",
+      "addr": "0x10",
+      "pins": { "SDA": 42, "SCL": 43 }
+    },
+    "dial": {
+      "module": "sscm110100.wasm",
+      "pins": { "A": 3, "B": 2 }
     },
     "ring": {
       "module": "ws2812.wasm",

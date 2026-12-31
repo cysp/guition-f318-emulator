@@ -7,13 +7,39 @@ import board from "../board.json" with { type: "json" };
 
 chdir(resolve(import.meta.dirname, ".."));
 
+const built = "parts/target/wasm32-unknown-unknown/release";
 const stock = ".local/esp-emu-1.7.0-examples";
 const modules = new Map([
   ["potentiometer.wasm", stock + "/analog"],
   ["ws2812.wasm", stock + "/ws2812"],
   ["co5300.wasm", stock + "/mosaico"],
-  ["pushbutton.wasm", stock + "/button"],
+  ["cst816.wasm", built],
+  ["sscm110100.wasm", built],
+  ["init_stub.wasm", built],
 ]);
+
+execFileSync(
+  "./rust.sh",
+  [
+    "cargo",
+    "build",
+    "--locked",
+    "--manifest-path",
+    "parts/Cargo.toml",
+    "--target-dir",
+    "parts/target",
+    "--release",
+    "--target",
+    "wasm32-unknown-unknown",
+  ],
+  {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      CARGO_ENCODED_RUSTFLAGS: "--remap-path-prefix=" + process.cwd() + "=/f318",
+    },
+  },
+);
 
 rmSync("dist", { recursive: true, force: true });
 
