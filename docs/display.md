@@ -49,7 +49,7 @@ Send `part display state` on a native control connection.
 
 [esp-emu routes SPI by chip select][claim]. A correct image alone cannot
 verify the data pins. On Apple Silicon, factory V1.0 quad transfers reported
-`[14, 15, 16, 17]`. The ESP-IDF diagnostic
+`[14, 15, 16, 17]`. The [ESP-IDF diagnostic](../firmware/diagnostic/main/main.c)
 configured those same pins, but the trace reported `[11, 15, 16, 17]` for
 quad transfers and `[11, 15]` for single-line transfers. Both guests rendered
 correctly.

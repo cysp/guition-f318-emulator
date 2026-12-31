@@ -9,8 +9,11 @@ You’ll need **Node.js 26** and **npm**, plus the tools for your platform.
 - **Apple Silicon Mac** — Xcode Command Line Tools
 - **x86-64 Linux** — build tools, dosfstools, Git, curl, tar, unzip and `shasum`
 
+The diagnostic builds also need Python 3.13 with venv, CMake and Ninja.
+
 ```sh
 ./setup.sh --no-factory
+npm run guests
 npm run verify
 ```
 
