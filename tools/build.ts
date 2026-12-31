@@ -1,0 +1,39 @@
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { chdir } from "node:process";
+
+import board from "../board.json" with { type: "json" };
+
+chdir(resolve(import.meta.dirname, ".."));
+
+const stock = ".local/esp-emu-1.7.0-examples";
+const modules = new Map([
+  ["potentiometer.wasm", stock + "/analog"],
+  ["ws2812.wasm", stock + "/ws2812"],
+  ["co5300.wasm", stock + "/mosaico"],
+  ["pushbutton.wasm", stock + "/button"],
+]);
+
+rmSync("dist", { recursive: true, force: true });
+
+for (const dir of ["dist/board", "dist/resources"]) mkdirSync(dir, { recursive: true });
+copyFileSync("board.json", "dist/board/board.json");
+
+for (const name of new Set(Object.values(board.parts).map((p) => p.module))) {
+  const dir = modules.get(name);
+  if (!dir) throw Error("Unknown module " + name);
+  copyFileSync(dir + "/" + name, "dist/board/" + name);
+}
+
+copyFileSync(".local/esp-emu", "dist/esp-emu");
+
+const card = "dist/resources/card.img";
+if (process.platform === "darwin") {
+  execFileSync("mkfile", ["-n", "64m", card]);
+  const geometry = "-S 512 -P 512 -s 131072 -c 4 -o 0 -h 16 -u 32";
+  execFileSync("newfs_msdos", ["-I", "0x3636F318", "-F", "16", ...geometry.split(" "), card]);
+} else {
+  execFileSync("truncate", ["-s", "64M", card]);
+  execFileSync("mkfs.fat", ["--invariant", "-F", "16", "-s", "4", card]);
+}

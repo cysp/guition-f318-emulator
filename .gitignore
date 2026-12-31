@@ -1,0 +1,7 @@
+.local/
+node_modules/
+target/
+dist/
+firmware/diagnostic/build/
+firmware/diagnostic/sdkconfig*
+!firmware/diagnostic/sdkconfig.defaults
