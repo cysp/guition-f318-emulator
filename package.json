@@ -7,12 +7,14 @@
   },
   "scripts": {
     "build": "node tools/build.ts",
-    "test": "node --test tools/assembly.test.ts && ./rust.sh cargo test --locked --manifest-path parts/Cargo.toml",
-    "check": "tsc && oxlint --type-aware --deny-warnings tools tests && oxfmt --check tools tests && ./rust.sh cargo fmt --all --manifest-path parts/Cargo.toml -- --check && ./rust.sh cargo fmt --manifest-path firmware/esp-hal/Cargo.toml --check",
-    "verify": "npm run check && npm test && npm run diagnostic",
+    "test": "node --test tools/assembly.test.ts tests/host/session.test.ts && ./rust.sh cargo test --locked --manifest-path parts/Cargo.toml",
+    "check": "tsc && oxlint --type-aware --deny-warnings tools host tests && oxfmt --check tools host tests && ./rust.sh cargo fmt --all --manifest-path parts/Cargo.toml -- --check && ./rust.sh cargo fmt --manifest-path firmware/esp-hal/Cargo.toml --check",
+    "verify": "npm run check && npm test && npm run diagnostic && npm run installed",
     "factory": "node --test tests/firmware/factory.test.ts",
     "guests": "bash tools/idf.sh && bash tools/esp-hal.sh",
-    "diagnostic": "node --test tests/firmware/diagnostic.test.ts"
+    "diagnostic": "node --test tests/firmware/diagnostic.test.ts tests/host/guest.test.ts",
+    "dev": "node dist/host/main.ts",
+    "installed": "node --test tests/host/installation.test.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

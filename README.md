@@ -18,3 +18,5 @@ npm run verify
 ```
 
 Run `./setup.sh` and `npm run factory` to test the GUITION V1.0 image.
+
+Use `FIRMWARE=/path/to/merged.bin node dist/host/main.ts --headless` for a terminal session.

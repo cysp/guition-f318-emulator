@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { writeFileSync, cpSync, copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { chdir } from "node:process";
 
@@ -63,3 +63,8 @@ if (process.platform === "darwin") {
   execFileSync("truncate", ["-s", "64M", card]);
   execFileSync("mkfs.fat", ["--invariant", "-F", "16", "-s", "4", card]);
 }
+
+writeFileSync("dist/package.json", JSON.stringify({ private: true, type: "module" }));
+cpSync("node_modules/ws", "dist/node_modules/ws", { recursive: true });
+
+cpSync("host", "dist/host", { recursive: true });
