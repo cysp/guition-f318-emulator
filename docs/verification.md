@@ -367,6 +367,32 @@ width fell to 1 and the [controller’s CTYPE register][ctype] changed from
 1 to 0. The test checks both settings. This verifies the guest’s four-bit
 configuration and data delivery. Individual data lines remain unverified.
 
+#### Replace a card between reads
+
+Send `S` over USB Serial/JTAG to run the boot probe again. Each probe
+initialises the host, slot and card, then [releases the slot][sd-release]
+even if card initialisation times out. On sheet `PWR`, CARD1 pin 2
+(`CD/DAT3`) carries D3. The separate `SWITCH` pin 9 is marked unconnected.
+The [BSP][sd-bsp] also disables card detect. The guest discovers an
+empty slot when it probes.
+
+The SDMMC test uses one running guest. Only sectors 7 and 8 differ
+between images A and B. Wait for each reply before the next step.
+
+| Action | Guest output |
+| --- | --- |
+| Boot with A on slot 0 | Four-bit read, CRC `644103cf`, then `ready` |
+| [Eject][sd-control] with `sd eject slot`, send `S` | `SDMMC init ESP_ERR_TIMEOUT`, then `sync 83` |
+| Send `Q` while empty | `sync 81` |
+| Run `sd insert replacement.img,ro,slot=0`, send `S` | Four-bit read, CRC `2491fd42`, then `sync 83` |
+| Send `Z` | `sync 90` |
+
+The test checks the reports in order with sequence numbers 0–4.
+Changing only the insert command to use `card.img` again returned
+`644103cf` and failed the second CRC check. Restoring B passed.
+This covers idle replacement on esp-emu 1.7.0. Removal during a transfer,
+filesystem recovery and physical contact timing remain untested.
+
 #### Can the same pins select either slot?
 
 Sheets `PWR` (CARD1) and `S31` route the socket to GPIO20–25. The ZIP
@@ -393,7 +419,9 @@ wiring error. Keep slot 0 for the F318. Confirm the delivered revision
 and probe CLK, CMD and D0–D3 during a read before claiming physical support.
 
 [default-slot]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/include/driver/sdmmc_default_configs.h#L25-L32
-[sd-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L122-L141
+[sd-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L122-L147
+[sd-release]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/src/sdmmc_host.c#L155-L170
+[sd-control]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [bm]: https://github.com/espressif/esp-board-manager/blob/a00b85b22c28831693529a6af01a1f842529ae3b/esp_board_manager/devices/dev_fs_fat/dev_fs_fat_sub_sdmmc.c#L55-L89
 [sd-ll]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/hal/sdmmc_ll.h#L91
 [sd-host]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1315-L1348
