@@ -258,12 +258,11 @@ function playback(trace: Trace, wav: Buffer) {
 
 // The 1 and 2 kHz inputs repeat together every 16 frames at 16 kHz.
 // DMA can start anywhere in the cycle. Check the entire 256-frame window.
-function microphoneCrcs(bytes: 2 | 4) {
+function microphoneCrcs(bytes: number) {
   const frame = 2 * bytes;
   const pcm = Buffer.alloc((256 + 15) * frame);
   for (let i = 0; i < pcm.length / frame; i++) {
-    // In little-endian memory each signed sample occupies the high half
-    // of a 32-bit word or the whole of a 16-bit word.
+    // The signed source occupies the last two bytes of each LE container.
     pcm.writeInt16LE(i % 16 < 8 ? 10000 : -10000, i * frame + bytes - 2);
     pcm.writeInt16LE(i % 8 < 4 ? 10000 : -10000, i * frame + frame - 2);
   }
@@ -275,7 +274,7 @@ function microphoneCrcs(bytes: 2 | 4) {
   return valid;
 }
 
-void test("ES8389 stereo capture in 16- and 32-bit slots, channel copy, gain, mute and mono speaker", (t) => {
+void test("ES8389 stereo capture in 16-, 24- and 32-bit slots, channel copy, gain, mute and mono speaker", (t) => {
   const { stdout, trace, speaker } = run(
     t,
     diagnostic,
@@ -284,7 +283,7 @@ void test("ES8389 stereo capture in 16- and 32-bit slots, channel copy, gain, mu
       cmd("part codec input set:mic1-hz=1000"),
       cmd("part codec input set:mic2-hz=2000"),
       serial("A"),
-      wait("@F1 1 sync 65", "2s"),
+      wait("@F1 1 sync 65", "4s"),
       serial("Q"),
       wait("@F1 2 sync 81"),
       delay(20),
@@ -302,23 +301,21 @@ void test("ES8389 stereo capture in 16- and 32-bit slots, channel copy, gain, mu
     "ADC2 peak=1000 edges=64",
   ]);
 
-  const rx = stdout.match(/^RX .+$/gm) ?? [];
-  assert.equal(rx.length, 4);
-  for (const bytes of [2, 4] as const) {
-    const valid = microphoneCrcs(bytes);
-    for (const adc of [16, 32]) {
-      const prefix = `RX adc=${adc} data=${bytes * 8} slot=32 crc=`;
-      const line: string | undefined = rx.find((s) => s.startsWith(prefix));
-      assert(line, prefix);
-      assert(valid.has(line.slice(prefix.length)), line);
-    }
+  const reads = checkRegisters(stdout, "RX");
+  assert.deepEqual(
+    reads.map((r) => [r.data, r.slot]),
+    widths.flatMap((w) => [w, w, w]),
+  );
+  for (const { data, length, crc } of reads) {
+    assert.equal(length, 256 * 2 * (data / 8));
+    assert(microphoneCrcs(data / 8).has(crc), JSON.stringify({ data, crc }));
   }
 
   const transfers = i2c(trace, "codec", 1, 0x10);
   assert.deepEqual(transfers[0], { write: [0xfd], read: [0x83, 0x89] });
   assert.deepEqual(
     transfers.filter(({ write }) => write[0] === 0x20).map(({ write }) => write[1]),
-    [0x60, 0x62, 0x60, 0x80, 0x60, 0x80],
+    [0x60, 0x62, ...widths.flatMap(() => [0x60, 0, 0x80])],
   );
   checkCodecFormats(trace, 16000);
   playback(trace, speaker());
@@ -615,42 +612,47 @@ void test("esp-hal falling IRQ limitation isolated with upstream pushbutton", (t
   }
 });
 
+const widths = [
+  [16, 16],
+  [16, 32],
+  [24, 24],
+  [24, 32],
+  [32, 32],
+] as const;
+
+function txFrames(bits: number) {
+  return bits === 24 ? 96 : 64;
+}
+
 function txBuffer(bits: number) {
   const words = [
     0x1234cdef, 0, 0, -0x23451234, 0x1234cdef, -0x1234cdef, 0x1234cdef, 0x1234cdef, -1, -1,
     0x7fffffff, -0x80000000, 0x1c000, 0x2c000, 0x4000, 0xe000,
   ];
-  const pattern = Buffer.alloc((words.length * bits) / 8);
+  const bytes = bits / 8;
+  const pattern = Buffer.alloc(words.length * bytes);
   for (const [i, word] of words.entries()) {
-    if (bits === 16) pattern.writeInt16LE(Math.floor(word / 65536), i * 2);
-    else pattern.writeInt32LE(word, i * 4);
+    pattern.writeIntLE(Math.floor(word / 2 ** (32 - bits)), i * bytes, bytes);
   }
-  return Buffer.alloc((64 * 2 * bits) / 8, pattern);
+  return Buffer.alloc(txFrames(bits) * 2 * bytes, pattern);
 }
 
-function checkTxRegisters(stdout: string) {
-  const writes = [...stdout.matchAll(/^TX conf=(\w+) conf1=(\w+) bytes=(\d+) crc=(\w+)/gm)];
-  const settings = writes.map(([, a, b, length, crc]) => {
+function checkRegisters(stdout: string, direction: "TX" | "RX") {
+  const lines = stdout.matchAll(/^(TX|RX) conf=(\w+) conf1=(\w+) bytes=(\d+) crc=(\w+)/gm);
+  return [...lines].map(([, port, a, b, length, crc]) => {
+    assert.equal(port, direction);
+    assert(crc);
     const conf = Number("0x" + a);
     const conf1 = Number("0x" + b);
-    assert.equal(conf & 0xa000, 0xa000); // MSB shift and left alignment
+    // MSB shift and left alignment, no bit reversal, 24-bit fill or byte swap.
+    assert.equal(conf & 0x5a080, 0xa000);
     const data = ((conf1 >>> 14) & 31) + 1;
     const slot = (conf1 >>> 27) + 1;
-    const ws = (conf1 & 0x1ff) + 1;
-    assert.equal(ws, slot);
-    assert.equal(((conf >>> 21) & 63) + 1, 256 / (2 * slot)); // MCLK / BCLK
-    const pcm = txBuffer(data);
-    assert.equal(Number(length), pcm.length);
-    assert.equal(Number("0x" + crc), crc32(pcm));
-    return [data, slot];
+    assert.equal((conf1 & 0x1ff) + 1, slot); // WS width
+    const mclk = data === 24 ? 384 : 256;
+    assert.equal(((conf >>> 21) & 63) + 1, mclk / (2 * slot));
+    return { data, slot, length: Number(length), crc };
   });
-  assert.deepEqual(settings, [
-    [16, 16],
-    [16, 16],
-    [16, 32],
-    [16, 32],
-    ...Array.from({ length: 10 }, () => [32, 32]),
-  ]);
 }
 
 void test("ES8389 playback separates TX data, slot and DAC word widths", (t) => {
@@ -668,8 +670,17 @@ void test("ES8389 playback separates TX data, slot and DAC word widths", (t) => 
     { console: "usb-jtag", audio: "controls" },
   );
   assert.deepEqual(records(stdout), [want[0], "@F1 1 sync 84 0 0", "@F1 2 sync 81 0 0"]);
-  checkTxRegisters(stdout);
-  checkTxSamples(trace, monoSamples(speaker(), 16000));
+  const writes = checkRegisters(stdout, "TX");
+  assert.deepEqual(
+    writes.map((w) => [w.data, w.slot]),
+    [...widths.flatMap((w) => [w, w, w]), ...Array.from({ length: 8 }, () => [32, 32])],
+  );
+  for (const { data, length, crc } of writes) {
+    const pcm = txBuffer(data);
+    assert.equal(length, pcm.length);
+    assert.equal(Number("0x" + crc), crc32(pcm));
+  }
+  checkTxSamples(trace, monoSamples(speaker(), 16000), writes);
 });
 
 function* txPackets(trace: Trace) {
@@ -695,13 +706,13 @@ function* txPackets(trace: Trace) {
     }
     if (!msg.I2sOut) continue;
     const pcm = Buffer.from(msg.I2sOut.pcm);
-    assert.equal(pcm.length, (64 * 2 * bits) / 8);
+    assert.equal(pcm.length, (txFrames(bits) * 2 * bits) / 8);
     const controls = [regs.get(0x40), regs.get(0x43), regs.get(0x46), regs.get(0x47)];
     yield { bits, enabled, pcm, t_ns, controls, route: regs.get(0x44) };
   }
 }
 
-function checkTxSamples(trace: Trace, speaker: Buffer) {
+function checkTxSamples(trace: Trace, speaker: Buffer, writes: { data: number; slot: number }[]) {
   // Round and saturate each gained channel before truncating the mean toward zero.
   const high = [2330, -4515, 0, 4660, -1, 0, 1, 0];
   const full = [2330, -4514, 0, 4661, 0, 0, 2, 0];
@@ -709,13 +720,12 @@ function checkTxSamples(trace: Trace, speaker: Buffer) {
   // DAC format/mute, volume link, left and right volume at each active buffer.
   const narrow = [0x60, 0, 0xbf, 0xbf];
   const wide = [0x80, 0, 0xbf, 0xbf];
-  const bursts = [
-    { controls: narrow, mono: high },
-    { controls: wide, mono: high },
-    { controls: narrow, mono: high },
-    { controls: wide, mono: high },
-    { controls: narrow, mono: high },
-    { controls: wide, mono: full },
+  const bursts: { controls: number[]; mono: number[]; route?: number; shutdown?: boolean }[] = [
+    ...widths.flatMap(([bits]) => [
+      { controls: narrow, mono: high },
+      { controls: [0, 0, 0xbf, 0xbf], mono: bits === 16 ? high : full },
+      { controls: wide, mono: bits === 16 ? high : full },
+    ]),
     { controls: [0x80, 0, 0xe7, 0xbf], mono: [16383, -4514, 14053, 18714, 0, 0, 10, 2] },
     { controls: [0x80, 0x40, 0xe7, 0xbf], mono: [16383, -16384, 0, 32767, 0, 0, 23, 6] },
     { controls: [0x81, 0x40, 0xe7, 0xbf], mono: [16383, 0, 16383, 16383, 0, 16383, 9, 1] },
@@ -726,14 +736,16 @@ function checkTxSamples(trace: Trace, speaker: Buffer) {
     { controls: wide, route: 0x10, mono: [4661, 0, 4661, 4661, 0, 32767, 2, 0] },
     { controls: wide, mono: full },
   ];
-  const restarts = new Set([2, 4]);
+  // Three DAC settings per configuration before the final controls.
+  const restarts = new Set([3, 6, 9, 12]);
   let frame = 0,
     burst = 0,
     last = 0;
   for (const { bits, enabled, pcm, t_ns, controls, route } of txPackets(trace)) {
-    // Permit a restart gap only between the three configurations.
-    if (last && Math.abs(t_ns - last - 4000000) > 62500) {
-      assert(restarts.delete(burst) && t_ns > last + 4000000);
+    // Permit a restart gap only between configurations.
+    const duration = txFrames(bits) * 62500;
+    if (last && Math.abs(t_ns - last - duration) > 62500) {
+      assert(restarts.delete(burst) && t_ns > last + duration);
     }
     last = t_ns;
     let expected = silent;
@@ -742,13 +754,13 @@ function checkTxSamples(trace: Trace, speaker: Buffer) {
       assert(stimulus);
       assert.deepEqual(controls, stimulus.controls);
       expected = stimulus.mono;
-      assert.equal(bits, burst < 4 ? 16 : 32);
+      assert.equal(bits, writes[burst]?.data);
       assert.deepEqual(pcm, txBuffer(bits));
       assert.equal(route, stimulus.route ?? 0);
       assert.equal(enabled, !stimulus.shutdown);
       burst++;
     }
-    for (let i = 0; i < 64; i++, frame++) {
+    for (let i = 0; i < txFrames(bits); i++, frame++) {
       assert.equal(
         speaker.readInt16LE(frame * 2),
         expected[i % 8],

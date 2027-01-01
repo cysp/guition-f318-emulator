@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static void put(i2c_master_dev_handle_t codec, uint8_t reg, uint8_t value) {
   uint8_t data[] = {reg, value};
@@ -42,32 +43,28 @@ static void capture(i2s_chan_handle_t rx) {
   }
 }
 
-static void wide_slots(i2c_master_dev_handle_t codec,
-                       const i2s_chan_config_t *chan, i2s_std_config_t std) {
-  // Keep WS at 32 clocks per channel as the receive word size changes.
+// Normal-polarity I²S, 16-, 24- and 32-bit serial words.
+static const uint8_t formats[] = {0x60, 0x00, 0x80};
+
+static void receive(i2c_master_dev_handle_t codec,
+                    const i2s_chan_config_t *chan, i2s_std_config_t std) {
   std.gpio_cfg.dout = I2S_GPIO_UNUSED;
-  std.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
-  std.slot_cfg.ws_width = 32;
-  put(codec, 0x28, 0xbf);
+  i2s_chan_handle_t rx;
+  ESP_ERROR_CHECK(i2s_new_channel(chan, NULL, &rx));
+  ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx, &std));
+  ESP_ERROR_CHECK(i2s_channel_enable(rx));
   static uint8_t pcm[256 * 2 * 4];
-  for (int bits = 16; bits <= 32; bits += 16) {
-    std.slot_cfg.data_bit_width = bits;
-    i2s_chan_handle_t rx;
-    ESP_ERROR_CHECK(i2s_new_channel(chan, NULL, &rx));
-    ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx, &std));
-    ESP_ERROR_CHECK(i2s_channel_enable(rx));
-    size_t size = 256 * 2 * (bits / 8);
-    for (int adc = 16; adc <= 32; adc += 16) {
-      put(codec, 0x20, adc == 16 ? 0x60 : 0x80);
-      read_settled(rx, pcm, size);
-      printf("RX adc=%d data=%d slot=%d crc=%08" PRIx32 "\n", adc,
-             (int)REG_GET_FIELD(I2S_RX_CONF1_REG(0), I2S_RX_BITS_MOD) + 1,
-             (int)REG_GET_FIELD(I2S_RX_CONF1_REG(0), I2S_RX_TDM_CHAN_BITS) + 1,
-             esp_rom_crc32_le(0, pcm, size));
-    }
-    ESP_ERROR_CHECK(i2s_channel_disable(rx));
-    ESP_ERROR_CHECK(i2s_del_channel(rx));
+  size_t size = 256 * 2 * (std.slot_cfg.data_bit_width / 8);
+  for (size_t i = 0; i < sizeof(formats); i++) {
+    put(codec, 0x20, formats[i]);
+    read_settled(rx, pcm, size);
+    printf("RX conf=%08x conf1=%08x bytes=%u crc=%08" PRIx32 "\n",
+           (unsigned)REG_READ(I2S_RX_CONF_REG(0)),
+           (unsigned)REG_READ(I2S_RX_CONF1_REG(0)), (unsigned)size,
+           esp_rom_crc32_le(0, pcm, size));
   }
+  ESP_ERROR_CHECK(i2s_channel_disable(rx));
+  ESP_ERROR_CHECK(i2s_del_channel(rx));
 }
 
 static void play(i2s_chan_handle_t tx) {
@@ -88,21 +85,19 @@ static void play(i2s_chan_handle_t tx) {
   vTaskDelay(pdMS_TO_TICKS(24));
 }
 
-static void burst(i2s_chan_handle_t tx, int bits) {
+static void burst(i2s_chan_handle_t tx, int width, int frames) {
   static const int32_t pattern[][2] = {
       {0x1234cdef, 0},          {0, -0x23451234}, {0x1234cdef, -0x1234cdef},
       {0x1234cdef, 0x1234cdef}, {-1, -1},         {INT32_MAX, INT32_MIN},
       {0x1c000, 0x2c000},       {0x4000, 0xe000},
   };
-  static int32_t pcm[64][2];
-  static int16_t narrow[64][2];
-  for (int i = 0; i < 64; i++)
-    for (int ch = 0; ch < 2; ch++) {
-      pcm[i][ch] = pattern[i % 8][ch];
-      narrow[i][ch] = pcm[i][ch] >> 16;
-    }
-  const void *data = bits == 16 ? (void *)narrow : (void *)pcm;
-  size_t size = bits == 16 ? sizeof(narrow) : sizeof(pcm);
+  static uint8_t data[96 * 2 * 4];
+  // On the little-endian S31 the high bytes come last.
+  size_t size = frames * 2 * width;
+  for (int i = 0; i < frames; i++)
+    for (int ch = 0; ch < 2; ch++)
+      memcpy(data + (2 * i + ch) * width,
+             (const uint8_t *)&pattern[i % 8][ch] + (4 - width), width);
   size_t bytes;
   ESP_ERROR_CHECK(i2s_channel_write(tx, data, size, &bytes, 100));
   if (bytes != size)
@@ -116,39 +111,38 @@ static void burst(i2s_chan_handle_t tx, int bits) {
 
 static void transmit(i2c_master_dev_handle_t codec,
                      const i2s_chan_config_t *chan, i2s_std_config_t std,
-                     int pa, int bits, int slot) {
+                     int pa) {
   std.gpio_cfg.din = I2S_GPIO_UNUSED;
-  std.slot_cfg.data_bit_width = bits;
-  std.slot_cfg.slot_bit_width = slot;
-  std.slot_cfg.ws_width = slot;
   i2s_chan_handle_t tx;
   ESP_ERROR_CHECK(i2s_new_channel(chan, &tx, NULL));
   ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx, &std));
   ESP_ERROR_CHECK(i2s_channel_enable(tx));
-  put(codec, 0x40, 0x60);
-  burst(tx, bits);
-  put(codec, 0x40, 0x80);
-  burst(tx, bits);
-  if (bits == 32) {
+  int width = std.slot_cfg.data_bit_width / 8;
+  int frames = chan->dma_frame_num;
+  for (size_t i = 0; i < sizeof(formats); i++) {
+    put(codec, 0x40, formats[i]);
+    burst(tx, width, frames);
+  }
+  if (width == 4) {
     put(codec, 0x46, 0xe7); // DAC1 +20 dB
-    burst(tx, bits);
+    burst(tx, width, frames);
     put(codec, 0x43, 0x40); // Link DAC2 to DAC1
-    burst(tx, bits);
+    burst(tx, width, frames);
     put(codec, 0x40, 0x81); // Mute DAC2
-    burst(tx, bits);
+    burst(tx, width, frames);
     put(codec, 0x40, 0x80);
     put(codec, 0x43, 0);
     put(codec, 0x46, 0xbf);
     ESP_ERROR_CHECK(gpio_set_level(pa, 0));
-    burst(tx, bits);
+    burst(tx, width, frames);
     ESP_ERROR_CHECK(gpio_set_level(pa, 1));
-    burst(tx, bits);
+    burst(tx, width, frames);
     put(codec, 0x44, 0x20);
-    burst(tx, bits);
+    burst(tx, width, frames);
     put(codec, 0x44, 0x10);
-    burst(tx, bits);
+    burst(tx, width, frames);
     put(codec, 0x44, 0);
-    burst(tx, bits);
+    burst(tx, width, frames);
   }
   ESP_ERROR_CHECK(i2s_channel_disable(tx));
   ESP_ERROR_CHECK(i2s_del_channel(tx));
@@ -187,7 +181,7 @@ static void duplex(i2c_master_dev_handle_t codec, const i2s_chan_config_t *chan,
   ESP_ERROR_CHECK(i2s_channel_disable(tx));
   ESP_ERROR_CHECK(i2s_del_channel(rx));
   ESP_ERROR_CHECK(i2s_del_channel(tx));
-  wide_slots(codec, chan, std);
+  put(codec, 0x28, 0xbf);
 }
 
 void probe_audio(bool playback_only) {
@@ -237,15 +231,26 @@ void probe_audio(bool playback_only) {
                                        .ws = 46,
                                        .dout = 45,
                                        .din = 47}};
-  if (playback_only) {
+  if (playback_only)
     ESP_ERROR_CHECK(gpio_set_level(pa, 1));
-    transmit(codec, &chan, std, pa, 16, 16);
-    transmit(codec, &chan, std, pa, 16, 32);
-    transmit(codec, &chan, std, pa, 32, 32);
-    ESP_ERROR_CHECK(gpio_set_level(pa, 0));
-  } else {
+  else
     duplex(codec, &chan, std, pa);
+
+  const int widths[][2] = {{16, 16}, {16, 32}, {24, 24}, {24, 32}, {32, 32}};
+  for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++) {
+    int bits = widths[i][0], slot = widths[i][1];
+    chan.dma_frame_num = bits == 24 ? 96 : 64;
+    std.clk_cfg.mclk_multiple =
+        bits == 24 ? I2S_MCLK_MULTIPLE_384 : I2S_MCLK_MULTIPLE_256;
+    std.slot_cfg.data_bit_width = bits;
+    std.slot_cfg.slot_bit_width = slot;
+    std.slot_cfg.ws_width = slot;
+    if (playback_only)
+      transmit(codec, &chan, std, pa);
+    else
+      receive(codec, &chan, std);
   }
+  ESP_ERROR_CHECK(gpio_set_level(pa, 0));
   ESP_ERROR_CHECK(i2c_master_bus_rm_device(codec));
   ESP_ERROR_CHECK(i2c_del_master_bus(bus));
 }

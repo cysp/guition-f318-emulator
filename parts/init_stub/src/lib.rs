@@ -241,37 +241,40 @@ mod tests {
         part.device.write(&[0x72, 0x10]);
         part.device.write(&[0x20, 0x80]);
         part.device.on_input("set:mic1-hz=1000");
-        let fmt = I2sFormat {
-            receive: true,
-            channels: 2,
-            bits: 32,
-            sample_rate_hz: 48000,
-        };
-        part.device.on_i2s_format(&fmt, 10);
-
-        // The host accepts at most 256 messages per heartbeat.
-        let mut frames = 0;
-        for _ in 0..256 {
-            let len = part.poll(10);
-            if len == 0 {
-                break;
-            }
-            let msg = EmulatorMessage::decode(&part.buffer[..len as usize]).unwrap();
-            let Some(esp_part::Payload::I2sIn(input)) = msg.payload else {
-                panic!("expected microphone PCM");
+        for width in [2usize, 3, 4] {
+            let fmt = I2sFormat {
+                receive: true,
+                channels: 2,
+                bits: (width * 8) as u32,
+                sample_rate_hz: 48000,
             };
-            assert!(!input.pcm.is_empty());
-            assert_eq!(input.pcm.len() % 8, 0);
-            for pair in input.pcm.chunks_exact(8) {
-                // At 48 kHz the 1 kHz square wave changes sign every 24 frames.
-                let left: i32 = if frames % 48 < 24 { 10000 } else { -10000 };
-                assert_eq!(pair[..4], (left << 16).to_le_bytes());
-                assert_eq!(pair[4..], [0; 4]);
-                frames += 1;
+            part.device.on_i2s_format(&fmt, 10);
+
+            // The host accepts at most 256 messages per heartbeat.
+            let mut frames = 0;
+            for _ in 0..256 {
+                let len = part.poll(10);
+                if len == 0 {
+                    break;
+                }
+                let msg = EmulatorMessage::decode(&part.buffer[..len as usize]).unwrap();
+                let Some(esp_part::Payload::I2sIn(input)) = msg.payload else {
+                    panic!("expected microphone PCM");
+                };
+                assert!(!input.pcm.is_empty());
+                assert!(input.pcm.len() <= 4096);
+                assert_eq!(input.pcm.len() % (2 * width), 0);
+                for pair in input.pcm.chunks_exact(2 * width) {
+                    // At 48 kHz the 1 kHz square wave changes sign every 24 frames.
+                    let left: i32 = if frames % 48 < 24 { 10000 } else { -10000 };
+                    assert_eq!(pair[..width], (left << 16).to_le_bytes()[4 - width..]);
+                    assert_eq!(pair[width..], [0; 4][..width]);
+                    frames += 1;
+                }
             }
+            assert_eq!(frames, 2400); // 50 ms at 48 kHz
+            assert_eq!(part.poll(10), 0);
         }
-        assert_eq!(frames, 2400); // 50 ms at 48 kHz
-        assert_eq!(part.poll(10), 0);
     }
 
     #[test]
@@ -294,16 +297,28 @@ mod tests {
         };
         part.on_i2s_format(&fmt, 1);
         part.on_i2s_out(&[6, 0, 0, 0], 2);
-        fmt.bits = 32;
+        fmt.bits = 24;
         part.on_i2s_format(&fmt, 3);
-        part.on_i2s_out(&[0, 0, 0, 0, 0, 0, 8, 0], 4);
-        let mut out = [0; 4];
-        assert_eq!(part.audio_out(&mut out), 4);
-        assert_eq!(out, [3, 0, 4, 0]);
+        // Two -1.5 samples and an incomplete next frame.
+        part.on_i2s_out(&[0x80, 0xfe, 0xff, 0x80, 0xfe, 0xff, 0], 4);
+        fmt.bits = 32;
+        part.on_i2s_format(&fmt, 5);
+        part.on_i2s_out(&[0, 0, 0, 0, 0, 0, 8, 0], 6);
+        let mut out = [0; 6];
+        assert_eq!(part.audio_out(&mut out), 6);
+        assert_eq!(out, [3, 0, 0xfe, 0xff, 4, 0]);
 
-        part.on_i2s_out(&[0; 4096], 5);
+        // Just above -1.5 becomes exactly -1.5 at 24 serial bits.
+        let pair = [1, 0x80, 0xfe, 0xff].repeat(2);
+        part.on_i2s_out(&pair, 7);
+        part.write(&[0x40, 0]);
+        part.on_i2s_out(&pair, 8);
+        assert_eq!(part.audio_out(&mut out), 4);
+        assert_eq!(out[..4], [0xff, 0xff, 0xfe, 0xff]);
+
+        part.on_i2s_out(&[0; 4096], 9);
         fmt.sample_rate_hz = 16000;
-        part.on_i2s_format(&fmt, 6);
+        part.on_i2s_format(&fmt, 10);
         assert_eq!(part.audio_out(&mut out), 0);
     }
 

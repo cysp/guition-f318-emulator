@@ -16,15 +16,20 @@ pub struct Codec {
     tones: [u32; 2],
 }
 
-fn active(regs: &[u8], port: usize, ch: usize) -> bool {
+// MSB-aligned serial words. A disabled port or unsupported format is silent.
+fn word_mask(regs: &[u8], port: usize) -> i32 {
     // Shared reset, clock and direction-specific reset bits in register 0.
     let reset = if port == 0x20 { 0xf4 } else { 0xea };
-    // Normal-polarity I²S, 16- or 32-bit words.
-    let format = regs[port] & 0xfc;
-    regs[0xf3] & 0xc1 == 0
-        && regs[0] & reset == 0
-        && matches!(format, 0x60 | 0x80)
-        && regs[port] & (2 >> ch) == 0
+    if regs[0xf3] & 0xc1 != 0 || regs[0] & reset != 0 {
+        return 0;
+    }
+    match regs[port] & 0xfc {
+        // Normal-polarity I²S, excluding channel mute bits.
+        0x60 => !0xffff,
+        0x00 => !0xff,
+        0x80 => -1,
+        _ => 0,
+    }
 }
 
 fn volume(code: u8) -> f64 {
@@ -100,7 +105,7 @@ impl Codec {
 
     pub fn format(&mut self, fmt: &I2sFormat, now: u64) {
         self.advance(now);
-        let frame = audio::Frame::of(fmt).filter(|f| f.slots == 2 && matches!(f.width, 2 | 4));
+        let frame = audio::Frame::of(fmt).filter(|f| f.slots == 2 && f.width >= 2);
         if fmt.receive {
             self.record = frame;
             self.start_ns = now;
@@ -122,19 +127,15 @@ impl Codec {
         self.advance(now);
         let Some(frame) = self.play else { return };
         let gains = [0, 1].map(|ch| {
-            if !self.enabled || !active(regs, 0x40, ch) {
+            if !self.enabled || regs[0x40] & (2 >> ch) != 0 {
                 return 0.0;
             }
             let index = if regs[0x43] & 0x40 != 0 { 0 } else { ch };
             volume(regs[0x46 + index])
         });
-        // Frame::read left-aligns each container. A 16-bit DAC word
-        // discards the low half. Otherwise keep it through digital gain.
-        let mask = if regs[0x40] & 0xe0 == 0x60 {
-            !0xffff
-        } else {
-            -1
-        };
+        // Frame::read left-aligns each container. Limit the serial word
+        // before gain, retaining fractional counts until host conversion.
+        let mask = word_mask(regs, 0x40);
         // CN3 empty. R55/R56 give the two DAC outputs equal weight.
         for pair in bytes.chunks_exact(frame.bytes()) {
             let [l, r] = [0, 1]
@@ -188,8 +189,9 @@ impl Codec {
             return None;
         }
         let mut pcm = vec![0; count as usize * frame.bytes()];
+        let mask = word_mask(regs, 0x20);
         for ch in 0..2 {
-            if !active(regs, 0x20, ch) {
+            if mask == 0 || regs[0x20] & (2 >> ch) != 0 {
                 continue;
             }
             // Both differential inputs select mode 1. Register 0x23 can
