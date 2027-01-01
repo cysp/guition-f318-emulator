@@ -29,6 +29,7 @@ const request = v.object({
         dummy_cycles: number,
         cs_keep_active: v.boolean(),
         lsb_first: v.boolean(),
+        three_wire: v.boolean(),
         tx_lines: number,
         line_pins: v.array(number),
         rx_len: number,
