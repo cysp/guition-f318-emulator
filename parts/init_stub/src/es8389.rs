@@ -168,7 +168,11 @@ impl Codec {
             self.sent = 0;
         }
         let due = frame.frames_in(now - self.start_ns + 50_000_000);
-        let count = due.saturating_sub(self.sent).min(1024);
+        // Bound PCM by bytes so the encoded message fits the 8 KiB part
+        // buffer even with 32-bit samples. The host polls until caught up.
+        let count = due
+            .saturating_sub(self.sent)
+            .min(4096 / frame.bytes() as u64);
         if count == 0 {
             return None;
         }

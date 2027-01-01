@@ -300,6 +300,7 @@ void test("ES8389 stereo capture in 16- and 32-bit slots, channel copy, gain, mu
     "ADC1 peak=0 edges=0",
     "ADC2 peak=1000 edges=64",
   ]);
+
   const rx = stdout.match(/^RX .+$/gm) ?? [];
   assert.equal(rx.length, 4);
   for (const bytes of [2, 4] as const) {
@@ -311,6 +312,7 @@ void test("ES8389 stereo capture in 16- and 32-bit slots, channel copy, gain, mu
       assert(valid.has(line.slice(prefix.length)), line);
     }
   }
+
   const transfers = i2c(trace, "codec", 1, 0x10);
   assert.deepEqual(transfers[0], { write: [0xfd], read: [0x83, 0x89] });
   assert.deepEqual(

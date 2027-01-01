@@ -419,8 +419,9 @@ Read the data and slot widths back from `RX_CONF1`. Each of the four
 `RX` lines includes the CRC32 of the sixth 256-frame buffer. The
 [test](../tests/firmware/diagnostic.test.ts) generates the expected
 interleaved bytes independently, allowing any starting phase of the
-16-frame cycle. It also checks the acknowledged ADC writes and next
-serial reply.
+16-frame cycle. This cannot establish absolute polarity. Shifting by
+eight frames inverts the 1 kHz tone and leaves the 2 kHz tone unchanged.
+The test also checks the acknowledged ADC writes and next serial reply.
 
 **Isolation runs.** On Apple Silicon, use a disposable copy of the
 [diagnostic](../firmware/diagnostic/main/audio.c). In separate boots,
@@ -455,6 +456,16 @@ of a physical 32-bit slot the receiver would retain.
 Restoring the original part failed the four-case test on the 32-bit
 ADC setting. Moving the tones into the low half of the 32-bit samples
 also failed (`76ac22c4`). Restoring MSB alignment passed.
+
+**Packet size.** At 48 kHz the 50 ms lead requires 2,400 stereo frames.
+An initial 1,024-frame packet of 32-bit samples filled the 8,192-byte
+part buffer before encoding. The [part test](../parts/init_stub/src/lib.rs)
+failed with an 8,201-byte message. Capping PCM at 4,096 bytes per
+message delivered all 2,400 frames over successive polls at the same
+virtual time. The test checks every sample from a known starting phase.
+Inverting ADC1 failed at the first sample. Sending one frame per poll
+delivered only 256 frames within the [host's poll limit][pcm].
+Restoring the part passed the same checks.
 
 [layout]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1098-L1138
 

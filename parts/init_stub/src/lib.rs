@@ -231,6 +231,50 @@ mod tests {
     }
 
     #[test]
+    fn wide_capture_fits_the_part_buffer_and_delivers_the_full_lead() {
+        use esp_part::prost::Message;
+
+        let mut part = esp_part::Part::<Stub, PART_BUFFER>::default();
+        part.device = device(0x10);
+        part.device.write(&[0xf3, 0]);
+        part.device.write(&[0, 1]);
+        part.device.write(&[0x72, 0x10]);
+        part.device.write(&[0x20, 0x80]);
+        part.device.on_input("set:mic1-hz=1000");
+        let fmt = I2sFormat {
+            receive: true,
+            channels: 2,
+            bits: 32,
+            sample_rate_hz: 48000,
+        };
+        part.device.on_i2s_format(&fmt, 10);
+
+        // The host accepts at most 256 messages per heartbeat.
+        let mut frames = 0;
+        for _ in 0..256 {
+            let len = part.poll(10);
+            if len == 0 {
+                break;
+            }
+            let msg = EmulatorMessage::decode(&part.buffer[..len as usize]).unwrap();
+            let Some(esp_part::Payload::I2sIn(input)) = msg.payload else {
+                panic!("expected microphone PCM");
+            };
+            assert!(!input.pcm.is_empty());
+            assert_eq!(input.pcm.len() % 8, 0);
+            for pair in input.pcm.chunks_exact(8) {
+                // At 48 kHz the 1 kHz square wave changes sign every 24 frames.
+                let left: i32 = if frames % 48 < 24 { 10000 } else { -10000 };
+                assert_eq!(pair[..4], (left << 16).to_le_bytes());
+                assert_eq!(pair[4..], [0; 4]);
+                frames += 1;
+            }
+        }
+        assert_eq!(frames, 2400); // 50 ms at 48 kHz
+        assert_eq!(part.poll(10), 0);
+    }
+
+    #[test]
     fn codec_clock_rewind_discards_pcm_until_new_formats() {
         let mut part = device(0x10);
         let mut fmt = I2sFormat {
