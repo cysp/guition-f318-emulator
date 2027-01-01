@@ -612,6 +612,90 @@ Restoring the part passed the same checks.
 
 [layout]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1098-L1138
 
+#### TDM receive masks
+
+**esp-emu 1.7.0 left zeros in disabled slots.** The [S31 TRM v0.3,
+p. 1121][tdm-rx] says disabled channels do not enter the RX FIFO.
+ESP-IDF 6.1 [sizes DMA][tdm-driver] by enabled channels but [sets the
+frame length][tdm-hal] from total slots. The [part format][layout]
+carries total slots and no mask. With four 16-bit slots and two enabled,
+a 256-byte read should contain 64 selected pairs. In emulation it held
+32 groups of four words. This also happened with direct WAV input,
+isolating the discrepancy from [codec behaviour](audio-clocks.md#duplex-comparison).
+
+**Reproduce without a custom part.** In a disposable copy of
+[the diagnostic](../firmware/diagnostic/main/audio.c) add
+`#include "driver/i2s_tdm.h"`. In `probe_audio` replace the section from
+`i2s_std_config_t std =` up to but excluding the bus device removal
+with the following. Keep three descriptors of 64 frames.
+
+```c
+  put(codec, 0x23, 0x80);
+  put(codec, 0xf0, 0x1a);
+  const unsigned masks[] = {15, 5, 10, 3, 12};
+  for (int i = 0; i < 5; i++) {
+    i2s_tdm_config_t tdm = {
+        .clk_cfg = I2S_TDM_CLK_DEFAULT_CONFIG(16000),
+        .slot_cfg = I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(
+            I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, masks[i]),
+        .gpio_cfg = {.mclk = -1, .bclk = 44, .ws = 46, .dout = -1, .din = 47}};
+    tdm.slot_cfg.total_slot = 4;
+    tdm.slot_cfg.left_align = true;
+    i2s_chan_handle_t rx;
+    ESP_ERROR_CHECK(i2s_new_channel(&chan, NULL, &rx));
+    ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(rx, &tdm));
+    ESP_ERROR_CHECK(i2s_channel_enable(rx));
+    uint16_t pcm[256];
+    size_t bytes = 64 * __builtin_popcount(masks[i]) * 2;
+    read_settled(rx, pcm, bytes);
+    printf("mask=%x bytes=%u crc=%08" PRIx32, masks[i], (unsigned)bytes,
+           esp_rom_crc32_le(0, (uint8_t *)pcm, bytes));
+    for (int j = 0; j < 8; j++)
+      printf(" %04x", pcm[j]);
+    printf("\n");
+    ESP_ERROR_CHECK(i2s_channel_disable(rx));
+    ESP_ERROR_CHECK(i2s_del_channel(rx));
+  }
+```
+
+Rebuild with `npm run guests`. Generate a 16 kHz WAV with one counter per slot.
+Add `--console usb-jtag --i2s-instance 0 --i2s-wav-in .local/slots.wav`
+to the [native command](#native-control). The WAV takes over RX. After
+`ready`, send `A`, wait for sync 65, then send `Q` and check sync 81.
+
+```sh
+python3 - <<'PY'
+import struct, wave
+with wave.open('.local/slots.wav', 'w') as w:
+    w.setparams((4, 2, 16000, 0, 'NONE', ''))
+    w.writeframes(b''.join(struct.pack('<4H', *(4096*j + i%4096 for j in range(1, 5)))
+                           for i in range(80000)))
+PY
+```
+
+For the sixth buffer, use the first nonzero word's low 12 bits as the
+starting index. Increment once per input frame, wrapping at 4096.
+For the manual's prediction concatenate only enabled words in slot
+order. For comparison replace disabled words with zero and stop at
+the same byte count. CRC32 covers the entire little-endian read.
+
+| Mask | First four words observed (hex) | Read CRC32 | Predicted compact CRC32 at that index |
+| --- | --- | --- | --- |
+| F | 1140 2140 3140 4140 | 77dbc0aa | 77dbc0aa |
+| 5 | 11a0 0000 31a0 0000 | 39733ffe | d8eba359 |
+| A | 0000 21a0 0000 41a0 | 9e75b95a | d2a47ece |
+| 3 | 11a0 21a0 0000 0000 | f660fb3c | 6f75d005 |
+| C | 0000 0000 31a0 41a0 | 51667d98 | 0da6fb8e |
+
+Swapping the middle WAV channels failed the full-mask comparison
+(`3cc77033`). Restoring them passed. Treat the partial-mask results
+as observations to revisit on upgrade. Rebuild the unmodified guest
+before running the public suite.
+
+[tdm-rx]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=1121
+[tdm-driver]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_i2s/i2s_tdm.c#L133-L167
+[tdm-hal]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_i2s/i2s_hal.c#L364-L394
+
 ### ADC
 
 After rebuilding, run `node --test --test-name-pattern ADC2 tests/firmware/diagnostic.test.ts`.

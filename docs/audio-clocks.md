@@ -26,14 +26,8 @@ and 4 imply an internal master clock of 256 times the sample rate.
 Only V1.0 selected an external MCLK output (nominally 11.2896 MHz).
 These are programmed ratios. No waveform was measured.
 
-V1.0 logged `Set internal reference signal` and wrote 0x80 to 0x23 and
-0x1A to 0xF0. The other three left 0x00 and 0x12 respectively. Bit 7 of
-0x23 enables serial TDM on the ADC. Bit 3 of 0xF0 appends DAC data
-to ADC output (pp. 22, 36). GUITION’s bundled driver
-`esp_codec_dev/device/es8389/es8389.c` sets both when `no_dac_ref` is false.
-The [model](../parts/init_stub/src/es8389.rs) does not insert this reference.
-V1.0’s microphone slot contents remain unverified even though it
-reports two standard I²S channels.
+V1.0 also enabled [ADC reference insertion](#adc-reference-and-tdm-slots).
+The other three left 0x23 and 0xF0 at 0x00 and 0x12 respectively.
 
 ### Why a zero-ohm link is plausible
 
@@ -45,6 +39,101 @@ leaves MCLK unassigned while driving data on GPIO5. GUITION's ZIP
 A deliberate link is consistent with both designs. The Korvo drawing
 cannot establish the F318 population. The codec input function cannot
 prevent two enabled MCU outputs from contending on a shared net.
+
+## ADC reference and TDM slots
+
+**Keep stereo capture for V1.0.** The controller has room for two
+16-bit words per frame. The four-word layout below needs twice as
+many clocks. The [codec model](../parts/init_stub/src/es8389.rs)
+does not insert a DAC reference or supply four-slot input. Neither
+the physical contents of a short frame nor the reference delay is known.
+
+### Factory and driver evidence
+
+Repeat the [guest pad readback](verification.md#guest-pad-readback)
+during TEST. Set both [tones](verification.md#es8389) before waiting
+for BOOT_FINISHED. Include `I2sIn` in the trace. On Apple Silicon with esp-emu
+1.7.0, I²S1 RX/TX CONF read `00e8b40c`/`40e8f214`. Both CONF1 read
+`787bc00f` and both TDM_CTRL read `00010003`. The [registers][regs]
+give two enabled slots, 16 clocks each, WS width 16 and BCLK divisor 8.
+Both formats reported stereo 16-bit at 44.1 kHz.
+
+V1.0 logged `Set internal reference signal`. Address 0x10 acknowledged
+0x23 = 0x80 and 0xF0 = 0x1A before either format. ADC and DAC words
+were both 16 bits (0x20 and 0x40 = 0x60). With and without GDB, the
+display showed TEST and all 60,160 active stereo frames and the mono
+recording matched the [music control](verification.md#factory-music-playback).
+The part supplied stereo input. A trace of supplied samples cannot show
+what the application read.
+
+- [Everest Rev 1.0][codec], pp. 22 and 36, separates serial TDM (0x23
+  bit 7) from appending DAC serial input to ADC output (0xF0 bit 3).
+  Figure 2e on p. 11 puts channels 1 and 3 under low LRCK, then 2 and 4
+  under high LRCK. Parallel TDM has its own enable and slot selector
+  (0x23 bit 6 and 0x2A, p. 24).
+- The [ZIP](hardware.md#reconciling-the-sources) ES8389 example's
+  `components/esp_codec_dev/device/es8389/es8389.c` computes four word
+  times with reference enabled (line 458) but comments “ADCL + DACR”
+  (617). The [newer Espressif driver][ref-enable] names two ADCs then
+  two DACs, and its [Philips TDM map][order] gives 1, 3, 2, 4.
+  This predicts ADC left, DAC left, ADC right, DAC right for four
+  words. It does not establish which words survive at 32 clocks.
+- The [GUITION record example](guition.md#recording) with the full
+  channel mask used two 32-bit containers with both controls off.
+  Four halfwords in memory alone cannot identify four serial slots.
+
+### Duplex comparison
+
+In a disposable [diagnostic](../firmware/diagnostic/main/audio.c)
+keep the two tones, GPIO49 high, unity gain, 16-bit codec words and
+64-frame descriptors at 16 kHz.
+Allocate both channels together. Initialise standard TX then TDM RX,
+sharing BCLK and WS. Enable in the same order.
+Use Philips timing, left alignment, MCLK 256 × Fs and half-frame WS.
+For each row write (0x23, 0xF0) in order (00,12), (80,12), (80,1A),
+(00,1A) in hex. Per setting alternate 24 writes and reads of one
+descriptor each. Send (n, −2n) for n = 1000…2535. In 32-bit containers
+put these in the high halves and 1234/4321 hex in the low halves.
+Wait 24 ms after each block of 24 before changing controls or stopping.
+Compare the last read, [trace and speaker](verification.md#es8389).
+
+| TX data / slot | RX slots × data / slot | RX_CONF1 | RX_TDM_CTRL | Last read with stock part |
+| --- | --- | --- | --- | --- |
+| 16 / 16 | 2 × 16 / 16 | 787bc00f | 00010003 | Both tones |
+| 16 / 32 | 2 × 16 / 32 | f8fbc01f | 00010003 | Both tones |
+| 32 / 32 | 2 × 32 / 32 | f8ffc01f | 00010003 | Both tones, low halves zero |
+| 16 / 32 | 4 × 16 / 16 | 78fbc01f | 0003000f | 512 zero bytes |
+| 16 / 32 | Same, masks 5, A, 3, C | 78fbc01f | 00030000 + mask | 256 zero bytes |
+
+Both directions reported 16 kHz. RX reported two channels for the
+first three rows and four for every mask thereafter. Only the third
+row reported 32 bits. All four control combinations gave the same
+layouts. The 64-frame stereo reads with both bits set gave CRC32
+`85faa5d3`, `2ac4dffb` and `c50ba656` respectively in this run.
+Starting phase can vary.
+
+The part declined four slots, so no four-channel `I2sIn` reached the
+emulator. In a disposable part accept four-slot RX and fill each
+frame with the four markers from the
+[mask probe](verification.md#tdm-receive-masks), using the sent frame
+count as the index. All five masks across four settings matched the probe’s
+observed layout by CRC32. In both runs all 768 active TX packets matched
+the stimulus at 4 ms intervals within each burst. Every mono sample matched the
+truncated mean, including silence, and the guest answered Q.
+
+**Timing limit.** The [ABI][timing] reports TX at the end of each
+packet. RX is already queued. At the four-slot format change the
+marker part sent 512 + 288 frames immediately. By the first active
+TX packet (15.994 ms later), it had supplied 1,048 frames for about
+256 elapsed frames. Copying TX into the next input would bake roughly 50 ms
+of emulator buffering into the reference. A mono speaker tap would
+also discard channel identity and apply gain and PA gating. Neither
+models the specified serial input. Measure the source, level and delay
+before adding a feedback path.
+
+[ref-enable]: https://github.com/espressif/esp-audio-dev/blob/2126e67cf015cfadab426ee817e4a0b92c1e3769/esp_codec_dev/device/es8389/es8389.c#L825-L832
+[order]: https://github.com/espressif/esp-audio-dev/blob/2126e67cf015cfadab426ee817e4a0b92c1e3769/esp_codec_dev/device/es8389/es8389.c#L172-L180
+[timing]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/PART_ABI.md#L478-L511
 
 ## Reproduce
 
