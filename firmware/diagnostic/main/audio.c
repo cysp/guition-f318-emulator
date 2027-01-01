@@ -3,8 +3,11 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
+#include "esp_rom_crc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "soc/i2s_reg.h"
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -13,15 +16,19 @@ static void put(i2c_master_dev_handle_t codec, uint8_t reg, uint8_t value) {
   ESP_ERROR_CHECK(i2c_master_transmit(codec, data, sizeof(data), 50));
 }
 
-static void capture(i2s_chan_handle_t rx) {
-  int16_t pcm[256][2];
+static void read_settled(i2s_chan_handle_t rx, void *pcm, size_t size) {
   // Drain earlier samples, including the virtual microphone's 50 ms lead.
   for (int i = 0; i < 6; i++) {
     size_t bytes;
-    ESP_ERROR_CHECK(i2s_channel_read(rx, pcm, sizeof(pcm), &bytes, 200));
-    if (bytes != sizeof(pcm))
+    ESP_ERROR_CHECK(i2s_channel_read(rx, pcm, size, &bytes, 200));
+    if (bytes != size)
       abort();
   }
+}
+
+static void capture(i2s_chan_handle_t rx) {
+  int16_t pcm[256][2];
+  read_settled(rx, pcm, sizeof(pcm));
   for (int ch = 0; ch < 2; ch++) {
     int peak = 0, edges = 0;
     for (int i = 0; i < 256; i++) {
@@ -32,6 +39,34 @@ static void capture(i2s_chan_handle_t rx) {
         edges++;
     }
     printf("ADC%d peak=%d edges=%d\n", ch + 1, peak, edges);
+  }
+}
+
+static void wide_slots(i2c_master_dev_handle_t codec,
+                       const i2s_chan_config_t *chan, i2s_std_config_t std) {
+  // Keep WS at 32 clocks per channel as the receive word size changes.
+  std.gpio_cfg.dout = I2S_GPIO_UNUSED;
+  std.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
+  std.slot_cfg.ws_width = 32;
+  put(codec, 0x28, 0xbf);
+  static uint8_t pcm[256 * 2 * 4];
+  for (int bits = 16; bits <= 32; bits += 16) {
+    std.slot_cfg.data_bit_width = bits;
+    i2s_chan_handle_t rx;
+    ESP_ERROR_CHECK(i2s_new_channel(chan, NULL, &rx));
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx, &std));
+    ESP_ERROR_CHECK(i2s_channel_enable(rx));
+    size_t size = 256 * 2 * (bits / 8);
+    for (int adc = 16; adc <= 32; adc += 16) {
+      put(codec, 0x20, adc == 16 ? 0x60 : 0x80);
+      read_settled(rx, pcm, size);
+      printf("RX adc=%d data=%d slot=%d crc=%08" PRIx32 "\n", adc,
+             (int)REG_GET_FIELD(I2S_RX_CONF1_REG(0), I2S_RX_BITS_MOD) + 1,
+             (int)REG_GET_FIELD(I2S_RX_CONF1_REG(0), I2S_RX_TDM_CHAN_BITS) + 1,
+             esp_rom_crc32_le(0, pcm, size));
+    }
+    ESP_ERROR_CHECK(i2s_channel_disable(rx));
+    ESP_ERROR_CHECK(i2s_del_channel(rx));
   }
 }
 
@@ -131,6 +166,7 @@ void probe_audio(void) {
   ESP_ERROR_CHECK(i2s_channel_disable(tx));
   ESP_ERROR_CHECK(i2s_del_channel(rx));
   ESP_ERROR_CHECK(i2s_del_channel(tx));
+  wide_slots(codec, &chan, std);
   ESP_ERROR_CHECK(i2c_master_bus_rm_device(codec));
   ESP_ERROR_CHECK(i2c_del_master_bus(bus));
 }

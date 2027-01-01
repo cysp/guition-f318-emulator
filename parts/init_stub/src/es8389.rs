@@ -19,9 +19,11 @@ pub struct Codec {
 fn active(regs: &[u8], port: usize, ch: usize) -> bool {
     // Shared reset, clock and direction-specific reset bits in register 0.
     let reset = if port == 0x20 { 0xf4 } else { 0xea };
+    // Normal-polarity I²S, 16-bit words on either port or 32-bit ADC words.
+    let format = regs[port] & 0xfc;
     regs[0xf3] & 0xc1 == 0
         && regs[0] & reset == 0
-        && regs[port] & 0xfc == 0x60
+        && (format == 0x60 || (port == 0x20 && format == 0x80))
         && regs[port] & (2 >> ch) == 0
 }
 
@@ -98,12 +100,13 @@ impl Codec {
 
     pub fn format(&mut self, fmt: &I2sFormat, now: u64) {
         self.advance(now);
-        let frame = audio::Frame::of(fmt).filter(|f| f.slots == 2 && f.width == 2);
+        let frame = audio::Frame::of(fmt).filter(|f| f.slots == 2);
         if fmt.receive {
-            self.record = frame;
+            self.record = frame.filter(|f| matches!(f.width, 2 | 4));
             self.start_ns = now;
             self.sent = 0;
         } else {
+            let frame = frame.filter(|f| f.width == 2);
             if self.play != frame {
                 self.speaker.clear();
             }
@@ -193,6 +196,8 @@ impl Codec {
             for (i, pair) in pcm.chunks_exact_mut(frame.bytes()).enumerate() {
                 let half = (self.sent + i as u64) * u64::from(2 * hz) / u64::from(frame.rate_hz);
                 let v = if half % 2 == 0 { magnitude } else { -magnitude };
+                // The synthetic source has 16 bits of precision. Preserve the
+                // sign bit at the MSB and pad wider containers with low zeros.
                 frame.write(pair, ch, i32::from(sample(v)) << 16);
             }
         }
