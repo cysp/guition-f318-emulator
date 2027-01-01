@@ -1,18 +1,56 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Session, type Machine } from "../../host/session.ts";
 import { diagnostic, want, image } from "../firmware/diagnostic.ts";
 
-async function until(m: Machine, record: string) {
+async function until(m: Machine, record: string, start = 0) {
   const limit = Date.now() + 8000;
-  while (!m.serial.includes(record)) {
+  while (!m.serial.includes(record, start)) {
     if (Date.now() > limit)
       throw Error(record + " missing " + m.serial.slice(-500) + m.diagnostics.slice(-300));
     await sleep(10);
   }
 }
+
+async function checkNvs(m: Machine, count: number, reset?: "reset" | "reset --soft") {
+  // Resets append to the same UART stream. Only inspect this boot.
+  const start = reset ? m.serial.length : 0;
+  if (reset) await m.command(reset);
+  await until(m, "Blob operations completed.", start);
+
+  const boot = m.serial.slice(start);
+  assert.doesNotMatch(boot, /^E \(\d+\) /m);
+  const entries = [...boot.matchAll(/nvs_blob_example: Array\[(\d+)\] = \d+\r?$/gm)];
+  assert.deepEqual(
+    entries.map((entry) => Number(entry[1])),
+    Array.from({ length: count }, (_, i) => i),
+  );
+}
+
+void test("NVS survives chip resets, stays private and starts fresh on restart", async (t) => {
+  const path = ".local/nvs-build/merged-binary.bin";
+  const original = readFileSync(path);
+  const first = new Session(path);
+  const second = new Session(path);
+  t.after(async () => {
+    await Promise.all([first.stop(), second.stop()]);
+    assert(readFileSync(path).equals(original), "source firmware changed");
+  });
+
+  const a = await first.restart();
+  await checkNvs(a, 1);
+  await checkNvs(a, 2, "reset");
+
+  const b = await second.restart();
+  await checkNvs(b, 1);
+  await checkNvs(a, 3, "reset --soft");
+  await checkNvs(b, 2, "reset");
+  await checkNvs(await first.restart(), 1);
+  await checkNvs(b, 3, "reset");
+});
 
 async function checkRing(m: Machine, frames: number) {
   // The strip exposes RGB by pixel index, independently of the guest’s GRB payload.
