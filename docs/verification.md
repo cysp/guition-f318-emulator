@@ -185,6 +185,54 @@ identical NVS bytes in six comparisons.
 [floats]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/examples/storage/nvs/nvs_rw_blob/main/nvs_blob_example_main.c#L149-L155
 [flash]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#L145-L149
 
+## Light sleep
+
+Run `npm run build`, `npm run guests` and
+`node --test --test-name-pattern 'light sleep' tests/firmware/diagnostic.test.ts`.
+The [standalone guest](../firmware/light-sleep/main/main.c) uses UART0
+and the same F318 board as the other guests. Its merged image is
+`.local/light-sleep-build/merged-binary.bin`.
+
+For a baseline, build ESP-IDF 6.1’s [unchanged light_sleep example][sleep]
+for ESP32-S31 and use its merged image with `--console uart0` in the
+[native launcher](#native-control). On Apple Silicon it passed the
+GPIO61 idle check, announced GPIO, timer and UART readiness, reported
+two timer wakes after 1,997 and 1,998 ms and entered sleep again. GPIO61
+shares [BOOT and the LED ring](hardware.md#reconciling-the-sources).
+The example prints one reason with timer taking priority. Its UART
+setup succeeds even though [esp-emu 1.7.0][wake] lacks S31 UART wake.
+
+The diagnostic checks the sleep result and full [wake mask][mask].
+Only the 150 ms timer is armed for the first two cycles. The guest then
+also enables GPIO2 low. After each selected `SLEEP` marker the script
+schedules [dial](hardware.md#dial) A or B 100 ms later in virtual time.
+The 75 ms pulse overlaps the timer deadline so a low pad confirms
+delivery even when the timer wakes the guest.
+
+| Cycle | Input | Wake mask | Low pad on return | Guest sleep (ms) | UART0 reply |
+| --- | --- | --- | --- | ---: | --- |
+| 0 | None | Timer 0x10 | Neither | 147.789 | Q → 81 |
+| 1 | B | Timer 0x10 | GPIO2 | 148.106 | R → 82 |
+| 2 | None | Timer 0x10 | Neither | 148.105 | S → 83 |
+| 3 | A | Timer 0x10 | GPIO3 | 148.164 | T → 84 |
+| 4 | B | GPIO 0x80 | GPIO2 | 111.651 | U → 85 |
+| 5 | None | Timer 0x10 | Neither | 148.105 | V → 86 |
+
+All six calls returned `ESP_OK`. Each challenge followed `READY` with
+both pins high. The test allows 140–160 ms for timer wakes and 90–130 ms
+for GPIO wake. Moving only cycle 4’s pulse from 85 to 115 ms shifted
+the native trace by 30 ms and guest sleep from 99.152 to 127.275 ms.
+These are virtual timings.
+
+Changing only cycle 4’s input to A failed the unchanged assertion with
+mask 0x10 and GPIO3 low. Restoring B passed. Holding B low before entry
+also produced `ESP_OK` and 0x80, but returned in 327 µs. The test checks
+both pins before sleep and rejects such immediate wakes.
+
+[sleep]: https://github.com/espressif/esp-idf/tree/fff9895c82d744c7237be8847347bdd1b07c6643/examples/system/light_sleep
+[wake]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/FEATURES.md#L132
+[mask]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hw_support/include/esp_sleep.h#L111-L122
+
 ## WS2812 ring
 
 After rebuilding, run `npm run diagnostic`. The [ESP-IDF guest](../firmware/diagnostic/main/main.c)

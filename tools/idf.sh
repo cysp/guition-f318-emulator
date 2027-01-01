@@ -31,4 +31,5 @@ bash "$idf/install.sh" esp32s31
 
   build_guest "$PWD/firmware/diagnostic" "$PWD/firmware/diagnostic/build"
   build_guest "$PWD/$idf/examples/storage/nvs/nvs_rw_blob" "$PWD/.local/nvs-build"
+  build_guest "$PWD/firmware/light-sleep" "$PWD/.local/light-sleep-build"
 )
