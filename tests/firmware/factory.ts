@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { cmd, delay, wait } from "./native.ts";
+import { cmd, delay, wait, type Trace } from "./native.ts";
 
 export const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
@@ -24,30 +24,48 @@ export const tap = (x: number, y = 75) => [
   delay(400),
 ];
 
-export const swipeUp = [
-  ...Array.from({ length: 11 }, (_, i) =>
-    cmd(
-      "part touch input " +
-        (i ? "move" : "down") +
-        ":180," +
-        (342 - 25 * i) +
-        " after " +
-        (60 + 18 * i),
-    ),
-  ),
-  cmd("part touch input up after 275"),
-  delay(1100),
-];
+export function swipe(x: number, y: number, dx: number, dy: number) {
+  return [
+    ...Array.from({ length: 11 }, (_, i) => {
+      const point = `${x + dx * i},${y + dy * i}`;
+      return cmd(`part touch input ${i ? "move" : "down"}:${point} after ${60 + i * 18}`);
+    }),
+    cmd("part touch input up after 275"),
+  ];
+}
+
+export const swipeUp = [...swipe(180, 342, 0, -25), delay(1100)];
 
 export const openMenu = [wait("BOOT_FINISHED", "5s"), delay(1300), ...swipeUp];
 export const playing = "DAC: Playing : /music/TEST.WAV";
-export const playMusic = [
-  ...openMenu,
-  ...tap(278, 80),
-  delay(1500),
-  turn("b"),
-  wait(playing, "2s"),
-];
+export const openPlayer = [...openMenu, ...tap(278, 80), delay(1500)];
+export const playMusic = [...openPlayer, turn("b"), wait(playing, "2s")];
+
+// Count frames at each dial pulse and at the first following touch.
+// A turn can occur during a burst, so keep timestamps as well as offsets.
+export function musicTurns(trace: Trace, pins: number[]) {
+  const turns: { frame: number; ms: number; nextTouch?: number }[] = [];
+  let frame = 0;
+  for (const { part, msg, t_ns } of trace) {
+    if (part === "codec" && msg.I2sOut) frame += msg.I2sOut.pcm.length / 4;
+    if (!msg.PulseDrive) continue;
+    if (part === "dial") {
+      assert.deepEqual(msg.PulseDrive, {
+        pin: pins[turns.length],
+        first_level: false,
+        widths_ns: [75000000],
+      });
+      turns.push({ frame, ms: t_ns / 1e6 });
+    }
+    const last = turns.at(-1);
+    if (part === "touch" && last) {
+      assert.deepEqual(msg.PulseDrive, { pin: 8, first_level: false, widths_ns: [1000000] });
+      last.nextTouch ??= frame;
+    }
+  }
+  assert.equal(turns.length, pins.length);
+  return turns;
+}
 
 export function checkMenu(data: Buffer, selected: "clock" | "music") {
   const icons = [];
