@@ -267,18 +267,24 @@ void test("factory WAV playback follows linked DAC gain and the mono speaker mix
   const first = wire.findIndex((byte) => byte !== 0);
   assert(first > 0 && first % 4 === 0, "expected silence followed by left-only audio");
   const active = wire.subarray(first);
-  assert(active.length >= 4096, "expected at least one complete stereo pattern");
+  // Allow 100 ms of the 500 ms window for buffering and startup.
+  assert(active.length / 4 >= 44100 * 0.4, "expected at least 400 ms of playback");
   assert(active.equals(pcm.subarray(0, active.length)), "I²S must match the WAV payload");
 
   // 0xa8 is 23 half-dB steps below unity. Both DACs use this gain.
   // R55 and R56 give equal weight to the two channels with CN3 empty.
-  const expected = [1064, -532, 0, 1064, -1064, 532, 0, -1064];
+  const gain = 10 ** (-11.5 / 20);
   assert(!mono.subarray(0, first / 2).some(Boolean));
-  for (let frame = 0; frame < active.length / 4; frame++) {
-    assert.equal(
-      mono.readInt16LE(first / 2 + frame * 2),
-      expected[Math.floor(frame / 128) % 8],
-      "speaker frame " + frame,
-    );
+  for (let block = 0; block * 4096 < active.length; block++) {
+    const level = Math.round((4000 + 100 * block) * gain);
+    const expected = [1064, -532, 0, level, -1064, 532, 0, -level];
+    const end = Math.min((block + 1) * 1024, active.length / 4);
+    for (let frame = block * 1024; frame < end; frame++) {
+      assert.equal(
+        mono.readInt16LE(first / 2 + frame * 2),
+        expected[Math.floor(frame / 128) % 8],
+        "speaker frame " + frame,
+      );
+    }
   }
 });

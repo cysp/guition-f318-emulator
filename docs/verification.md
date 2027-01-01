@@ -492,9 +492,13 @@ swipe up from the clock, tap the music
 note at (278, 80) for 143 ms, wait 1,900 ms after release and turn **B**
 once. The screen showed TEST and serial reported `DAC: Playing : /music/TEST.WAV`.
 The test waits for that message and records another 500 virtual ms.
+It requires at least 400 ms of active samples to allow for buffering.
+The in-phase magnitude starts at 4000 and increases by 100 per 1024-frame
+block so a skipped or repeated block changes both comparisons.
 
-Separate runs recorded the I²S trace and mono WAV until 1,700 ms after
-the scheduled turn. The no-turn control used the same observation window.
+Separate runs with the original repeating block recorded the I²S trace
+and mono WAV until 1,700 ms after the scheduled turn. The no-turn control
+used the same observation window.
 
 | Input | Guest observation | Nonzero stereo frames | Nonzero mono samples |
 | --- | --- | ---: | ---: |
@@ -523,8 +527,9 @@ both [upper GPIO registers][gpio-bank] and [selector 256][gpio-route]
 confirm an enabled high GPIO output in the emulator.
 
 **Speaker.** The [empty-jack model](hardware.md#speaker-and-headphones)
-averages the two attenuated channels. Each pair lasts 128 frames and the
-pattern repeats with polarity reversed. Ignoring the volume link changed
+averages the two attenuated channels. In the first block each pair below
+lasts 128 frames and the pattern repeats with polarity reversed.
+Ignoring the volume link changed
 the first right-only output from −532 to −2000 at frame 128. Restoring
 the link passed the same test. These are digital counts before any
 physical amplifier gain or filtering.

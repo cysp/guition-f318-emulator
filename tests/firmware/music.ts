@@ -4,24 +4,27 @@ import { readFileSync } from "node:fs";
 // Four stereo cases, then the same signal with inverted polarity.
 // Keep each pair for 128 frames and repeat beyond the recording window.
 function track() {
-  const block = Buffer.alloc(1024 * 4);
-  const pairs = [
-    [8000, 0],
-    [0, -4000],
-    [2000, -2000],
-    [4000, 4000],
-  ] as const;
-  for (const [i, [left, right]] of pairs.entries()) {
-    for (let j = 0; j < 128; j++) {
-      const offset = (i * 128 + j) * 4;
-      block.writeInt16LE(left, offset);
-      block.writeInt16LE(right, offset + 2);
-      block.writeInt16LE(-left, offset + 2048);
-      block.writeInt16LE(-right, offset + 2050);
+  const pcm = Buffer.alloc(96 * 1024 * 4);
+  for (let block = 0; block < 96; block++) {
+    // Give each block a distinct in-phase level so repeats and skips are visible.
+    const level = 4000 + block * 100;
+    const pairs = [
+      [8000, 0],
+      [0, -4000],
+      [2000, -2000],
+      [level, level],
+    ] as const;
+    for (const [i, [left, right]] of pairs.entries()) {
+      for (let j = 0; j < 128; j++) {
+        const offset = (block * 1024 + i * 128 + j) * 4;
+        pcm.writeInt16LE(left, offset);
+        pcm.writeInt16LE(right, offset + 2);
+        pcm.writeInt16LE(-left, offset + 2048);
+        pcm.writeInt16LE(-right, offset + 2050);
+      }
     }
   }
 
-  const pcm = Buffer.alloc(96 * block.length, block);
   const header = Buffer.alloc(44);
   header.write("RIFF");
   header.writeUInt32LE(36 + pcm.length, 4);
