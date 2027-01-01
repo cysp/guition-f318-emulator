@@ -81,9 +81,10 @@ physical F318 yet.
 
 - The read-only microSD card is blank. Missing font and video messages
   from the factory firmware are expected.
-- The [haptic sequencer](docs/hardware.md#power-and-haptics) supports
+- The [haptic sequencer](docs/hardware.md#haptic-driver) supports
   internal triggers and cancellation. Audio supports startup registers
-  only. There’s no sound or vibration. Battery voltage is simulated.
+  only. There’s no sound or vibration. The [ADC source](docs/verification.md#adc)
+  simulates the divider output. Its position does not indicate battery charge.
 - esp-emu 1.7.0 lacks the RMT DMA support the factory firmware uses for
   the LED ring. [Rust GPIO interrupts](docs/verification.md#rust-interrupt-control)
   and [SPI pin reporting](docs/display.md#interpreting-part-state) also have known issues.

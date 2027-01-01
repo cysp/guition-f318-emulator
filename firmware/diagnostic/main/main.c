@@ -5,6 +5,7 @@
 #include "driver/sdmmc_host.h"
 #include "driver/spi_master.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_adc/adc_oneshot.h"
 #include "esp_rom_crc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -206,6 +207,25 @@ static void probe_haptic(i2c_master_bus_handle_t bus) {
   ESP_ERROR_CHECK(i2c_master_bus_rm_device(haptic));
 }
 
+static void sample_rail(void) {
+  // P_CONN routes BAT_ADC to GPIO51. P_PWR divides the switched supply.
+  const int pin = 51;
+  adc_unit_t unit;
+  adc_channel_t channel;
+  ESP_ERROR_CHECK(adc_oneshot_io_to_channel(pin, &unit, &channel));
+  adc_oneshot_unit_init_cfg_t init = {.unit_id = unit};
+  adc_oneshot_unit_handle_t adc;
+  ESP_ERROR_CHECK(adc_oneshot_new_unit(&init, &adc));
+  adc_oneshot_chan_cfg_t cfg = {.atten = ADC_ATTEN_DB_0,
+                                .bitwidth = ADC_BITWIDTH_DEFAULT};
+  ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, channel, &cfg));
+  int raw;
+  ESP_ERROR_CHECK(adc_oneshot_read(adc, channel, &raw));
+  ESP_ERROR_CHECK(adc_oneshot_del_unit(adc));
+  printf("ADC gpio=%d unit=%d channel=%d raw=%d\n", pin, unit + 1, channel,
+         raw);
+}
+
 void app_main(void) {
   usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 512,
                                          .tx_buffer_size = 512};
@@ -313,7 +333,10 @@ void app_main(void) {
 
     uint8_t b;
     int n = usb_serial_jtag_read_bytes(&b, 1, 1);
-    if (n == 1)
+    if (n == 1) {
+      if (b == 'V')
+        sample_rail();
       event("sync", b, count, down);
+    }
   }
 }

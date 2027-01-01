@@ -195,6 +195,43 @@ void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) 
   assert.throws(() => records(want[0]), assert.AssertionError);
 });
 
+void test("ADC2 follows the F318 rail divider on GPIO51 and recovers after saturation", (t) => {
+  // Stock wiper positions in percent and equivalent VCC_OUT in mV.
+  const samples = [
+    [0, 0],
+    [40, 3300],
+    [45, 3712.5],
+    [51, 4207.5],
+    [60, 4950],
+    [61, 5032.5],
+    [40, 3300],
+  ] as const;
+  const steps = samples.flatMap(([position], i) => [
+    cmd("part battery input set:position=" + position),
+    serial("V"),
+    wait(`@F1 ${i + 1} sync 86`),
+  ]);
+  const { stdout, trace } = run(t, diagnostic, [marker(want[0]), ...steps, delay(20)], {
+    console: "usb-jtag",
+  });
+
+  // R14 above BAT_ADC, R21 below. Check the guest separately from the drive trace.
+  const pad = samples.map(([, rail]) => (rail * 10) / (15 + 10));
+  const expected = pad.map((mv) => {
+    // esp-emu S31 range ±2000 mV, ESP-IDF S31 full-scale code 4393.
+    const raw = Math.round(((2000 + Math.min(mv, 2000)) * 4393) / 4000);
+    return `ADC gpio=51 unit=2 channel=1 raw=${raw}`;
+  });
+  assert.deepEqual(stdout.match(/^ADC .+$/gm), expected);
+  const drives = trace.flatMap(({ part, msg }) =>
+    part === "battery" && msg.AnalogDrive ? [msg.AnalogDrive] : [],
+  );
+  assert.deepEqual(
+    drives,
+    [1650, ...pad].map((millivolts) => ({ pin: 51, millivolts })),
+  );
+});
+
 void test("SDMMC reads two distinct sectors on slot 0 in four-bit mode", (t) => {
   const card = Buffer.alloc(512 * 1024);
   const blocks = card.subarray(7 * 512, 9 * 512);

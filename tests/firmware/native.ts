@@ -43,6 +43,7 @@ const event = v.object({
     v.object({
       Register: v.object({ claims: v.array(v.unknown()) }),
       ChipReset: v.never(),
+      AnalogDrive: v.object({ pin: number, millivolts: number }),
       GpioLevel: v.object({ pin: number, level: v.boolean() }),
       PwmState: v.object({ pin: number, high_ns: number }),
       GpioDrive: v.unknown(),
