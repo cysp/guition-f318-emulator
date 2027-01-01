@@ -296,6 +296,65 @@ Misrouting TE must change the second `ready` value to zero.
 Moving touch SDA to GPIO26 must cause `ESP_ERR_INVALID_RESPONSE` without
 a request reaching the touch part.
 
+### Guest pad readback
+
+Use disposable flash copies, esp-emu 1.7.0, 16 MiB PSRAM and the
+[one-file card](guition.md#sd-card). Add `--gdb 1234` to each native
+run. Take a screenshot 250 ms after the [factory player](#factory-playback-pause)
+reports `Playing`, or 900 ms after releasing the [GUITION test](guition.md#reproduce)
+button (speaker or SD). Allow another 6.8 seconds of guest time. For
+the GUITION SD run only, attach the card to slot 1. For the speaker
+test collect raw I²S0. When the screenshot appears, attach the
+[debugger](debugging.md) without an ELF and read the registers.
+
+```gdb
+set architecture riscv:rv32
+target remote 127.0.0.1:1234
+x/6wx 0x20583ba4
+x/wx 0x20583364
+x/wx 0x2058337c
+x/6wx 0x205820b0
+x/wx 0x20583040
+x/10wx 0x20582020
+x/10wx 0x20583b14
+x/wx 0x20342018
+x/wx 0x205883f4
+x/6wx 0x20582050
+x/6wx 0x2058208c
+detach
+```
+
+The first five commands after attachment cover GPIO44–49 output selectors,
+I²S0/1 data inputs, pad mux and GPIO_ENABLE1. Decode with the [factory IDF signal
+map][factory-signals] (revision from the boot log), [IDF 6.1][idf-signals]
+and the [S31 manual][matrix-trm]. Repeat without GDB, logging
+`BusRequest,BusReply`. Match acknowledged writes to 0x10 by correlation
+ID. [Everest Rev 1.0, pp. 16–17][clock-reg] defines register 0x02.
+
+| Guest | GPIO44–49 output selectors (decimal) | Data input selectors 28 / 34 | Codec 0x02 during playback |
+| --- | --- | --- | --- |
+| Factory V1.0 | 31, 34, 33, 256, 32, 256 | 0x80 / 0x22f | 0x00, external MCLK |
+| GUITION speaker | 25, 256, 27, 28, 256, 256 | 0x80 / 0x80 | 0x40, SCLK |
+
+Both selected BCLK on 44 and WS on 46. Factory selected I²S1 TX on
+45, RX from 47 (input bit 9 set, pad 0x2f) and MCLK on 48. GPIO48 read
+mux 1 with ENABLE1 bit 16 set. The [R22 conflict](hardware.md#audio-wiring)
+therefore matters even for stock firmware. Two factory runs delivered
+the same 60,160 matching active frames. GUITION logged DIN 45 but only
+configured TX on 47 during the speaker test. Raw I²S0 contained
+255,360 frames and the codec saw none.
+
+The next two reads cover GPIO8–17. Both guests selected SPI2 D on
+14 and HOLD on 17 (55 and 56). GPIO9 read mux 1 in factory and 0
+in GUITION, consistent with the [alternate D3 report](guition.md#display-and-touch).
+The final four reads cover CTYPE, CNNT control and the two SD pad groups
+in the [clock experiment](#does-the-card-require-a-routed-clock).
+
+[factory-signals]: https://github.com/espressif/esp-idf/blob/0e6b480f858c69862ffb6001d96e9eef74599a6e/components/soc/esp32s31/include/soc/gpio_sig_map.h
+[idf-signals]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/include/soc/gpio_sig_map.h#L64-L128
+[matrix-trm]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=355
+[clock-reg]: https://atta.szlcsc.com/upload/public/pdf/source/20250902/D83DF6C36B2B03B18C523F480A71BD56.pdf#page=16
+
 ### ES8389
 
 After rebuilding, run `node --test --test-name-pattern ES8389 tests/firmware/diagnostic.test.ts`.
@@ -473,6 +532,48 @@ and CRC unchanged. Matching the virtual card to a slot 1 guest can hide a board
 wiring error. Keep slot 0 for the F318. Confirm the delivered revision
 and probe CLK, CMD and D0–D3 during a read before claiming physical support.
 
+#### Does the card require a routed clock?
+
+**esp-emu 1.7.0 delivered data with CLK disconnected in the guest.**
+The [register snapshots](#guest-pad-readback) showed CTYPE 1 and mux 4
+on GPIO20–25 for factory playback, CTYPE 2 and mux 4 on GPIO35–40 for
+GUITION’s SD test. The other group read mux 0 in each run. Both set bit 0 of CNNT_IO_MUX_CTRL.
+
+The [pin header][sd-pads] names function 0 for slot 0 and 4 for slot 1.
+The [driver][sd-func] writes [function 4][sd-ll] for both slots and
+[enables the dedicated path][sd-ded] at controller setup.
+[Espressif TRM v0.3 §7.7][sd-trm]
+describes this bit as switching **all** GPIO20–25 away from the generic
+mux. Thus a mux value alone cannot establish which pads carry the clock.
+The manual still lists its SDHOST chapter as pending.
+
+To reproduce in emulation, use a disposable copy of `probe_sdmmc`.
+After card initialisation repeat the two-sector read five times, clearing
+the destination first. Read back both words before and after each read.
+Change only GPIO24's mux (bits 14–12 at `0x20582060`), then the dedicated
+selector (bit 0 at `0x205883f4`), then restore them in reverse order.
+
+| Dedicated bit | GPIO24 mux word | First sector | Card A CRC | Card B CRC |
+| ---: | --- | ---: | --- | --- |
+| 1 | 0x4e02 | 7 | 644103cf | 2491fd42 |
+| 1 | 0x1e02 | 9 | f345d8c4 | 055a3507 |
+| 0 | 0x1e02 | 11 | 02cef782 | 288e229e |
+| 1 | 0x1e02 | 13 | 78f42add | ab24a8b2 |
+| 1 | 0x4e02 | 15 | 493ba64f | c0540bc9 |
+
+Extend the [test pattern](../tests/firmware/diagnostic.test.ts) from
+sector 7 through 16 without restarting the byte index. Boot once per
+card. All ten CRCs matched Node's CRC32. In the middle row GPIO24
+selected ordinary GPIO (output selector 256, ENABLE bit 24 clear).
+Both runs still reported four-bit mode and replied to Q. Reading
+sectors 7–8 every time also preserved both original CRCs. The slot
+comparison tests controller and card selection. It cannot detect this
+disconnected clock configuration.
+
+[sd-func]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1177-L1183
+[sd-ded]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L110-L113
+[sd-trm]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=347
+
 [default-slot]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/include/driver/sdmmc_default_configs.h#L25-L32
 [sd-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L122-L147
 [sd-release]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/src/sdmmc_host.c#L155-L170
@@ -481,7 +582,7 @@ and probe CLK, CMD and D0–D3 during a read before claiming physical support.
 [sd-reset]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_gpio/src/gpio.c#L496-L515
 [sd-control]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [bm]: https://github.com/espressif/esp-board-manager/blob/a00b85b22c28831693529a6af01a1f842529ae3b/esp_board_manager/devices/dev_fs_fat/dev_fs_fat_sub_sdmmc.c#L55-L89
-[sd-ll]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/hal/sdmmc_ll.h#L91
+[sd-ll]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/hal/sdmmc_ll.h#L91-L92
 [sd-host]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1315-L1348
 [sd-pads]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/soc/sdmmc_pins.h#L9-L23
 [ctype]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/sdmmc_struct.h#L245-L265

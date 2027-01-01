@@ -13,10 +13,17 @@ the download matched the [manifest][manifest]. The assembled ZIP was
 157,822,497 bytes with SHA-256 digest
 `2e29ad94dea315d70b7489c2d05243254174242f8653eb3ebed7395eeb700209`.
 
-The original investigation compared GUITION’s [peripherals][early] and
-[devices][early-dev] at `d23715b`. The table uses the [pin map][pins] and
-[device configuration][devices] from the board support package (BSP) at
-`df479fe`. GUITION marks this configuration as unverified on hardware.
+The drawings have different dates and sheet counts. For example, `P_CONN`
+is sheet 2 of 3 (2025-10-29) and `P_ES8389` is 5 of 5 (2026-07-08).
+The placement drawing `P-TOP` says JC3636F318_P V0.1. These files cannot
+establish which links were fitted to a particular production board.
+On `S31`, U3 (W25Q128JVPIQ) is separate SPI flash. Its capacity cannot
+settle the disagreement about PSRAM in U1.
+
+GUITION’s [peripherals][early] and [devices][early-dev] at `d23715b`
+match the [pin map][pins] and [device configuration][devices] in the board
+support package (BSP) at `df479fe`. GUITION marks this configuration
+as unverified on hardware.
 The [unchanged GUITION board test](guition.md) exercises the generated
 settings in the emulator.
 
@@ -28,11 +35,24 @@ settings in the emulator.
 | SDMMC | The [BSP][devices] selects slot 1 but lists CLK on GPIO24, CMD on GPIO25 and D0–D3 on GPIO20–23. These match the ZIP demo’s `pinconfig.h` and [ESP-IDF slot 0][sd-pins]. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The [diagnostic](verification.md#sdmmc) checks slot 0 with the controller in four-bit mode. |
 | LEDs | Sheets `S31`, `P_CONN` and `P_RGB` tie GPIO61 to BOOT and twelve WS2812E-1313 LEDs (LED13 then LED2–LED12). The [BSP][devices] specifies GRB order and 10 MHz RMT without DMA. | The [ring diagnostic](verification.md#ws2812-ring) latches all twelve colours. Factory V1.0 requests RMT DMA, which esp-emu 1.7.0 does not implement. |
 
+### Ring placement
+
+Align the outlines of `P-TOP` and `P-BOT` with USB3 at six o'clock and
+the speaker on the right. Keep the mirrored labels as printed on `P-BOT`.
+Following the chain on `P_RGB` predicts LED13 at six, LED2 at five,
+LED4 at three, LED7 at twelve and LED10 at nine. This gives a reference
+for a one-LED chase. Looking from the opposite face reverses the order.
+
 ## Dial
 
 Sheet `CONN` identifies the [Alps SSCM110100][alps]. Each direction closes
 one independent contact. A quadrature sequence would produce different
 counts in GUITION’s decoders.
+
+Trace SW2 through `EC1_A/B` and the R52/R53 pull-ups on `CONN` to
+GPIO3/2 on `PWR`. The second switch symbol (SW1 on `CONN`) uses different
+nets, `EC2_A/B`, on FPC1 pins 22/20. The drawings give no basis for
+treating these as a centre press. SW1 on `P_CONN` is the BOOT button.
 
 The [virtual dial](../parts/sscm110100/src/lib.rs) pulls A (GPIO3) or B
 (GPIO2) low for 75 ms. Successive pulses start at least 120 ms apart.
@@ -151,10 +171,23 @@ pads in emulation. The BSP defaults to 48 kHz.
 The ES8389 uses SDA/SCL on GPIO42/43 at 7-bit address 0x10. The examples
 use GPIO44 for SCLK and GPIO46 for WS. On `P_ES8389`, WS appears at C22
 but the wire at U1 pin 10 (LRCK) has no visible label. R22 is drawn as
-0 Ω between I2S_DO and MCLK. The demo disables MCLK (GPIO48), as does
-the [diagnostic](verification.md#es8389). The [emulator][claim] routes
-I²S by data pad and ignores both clock pins. A successful transfer cannot
-resolve these wiring questions.
+0 Ω between I2S_DO and MCLK. The ZIP demo explicitly cites R22 when
+disabling GPIO48 in `pinconfig.h`. Its ES8389 driver selects SCLK
+when `use_mclk` is false (`device/es8389/es8389.c`, lines 600–607).
+
+**Factory V1.0 selects both outputs.** [Guest register reads](verification.md#guest-pad-readback)
+show I²S1 data on GPIO45 and MCLK on GPIO48. V1.0 also selects the
+external MCLK pad in the codec. If R22 and both 22 Ω series paths on
+`P_CONN` are fitted, the two outputs could contend. That path alone
+would measure about 44 Ω between GPIO45 and GPIO48, with nearly zero
+between ES8389 pins 4 and 9. With power off, check those resistances
+and trace pins 4, 9, 10 and 11 to GPIO48, 45, 46 and 47 respectively.
+Record the board revision before applying any of these configurations.
+
+The [emulator][claim] routes I²S by data pad and does not require clock
+waveforms. Even the [diagnostic](verification.md#es8389) passes with
+MCLK disabled and the codec clock selector left at its MCLK default.
+Treat it as a sample and control test only.
 
 ### Speaker and headphones
 
