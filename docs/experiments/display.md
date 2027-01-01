@@ -53,16 +53,16 @@ with USB Serial/JTAG. After `ready`, send one G per step below, wait for
    send SLPOUT, wait 130 ms, then send INVON and DISPON. Only after
    SWRESET, write white at (303,151) before selecting RGB565. Select
    RGB565 and write red at (313,151) after SWRESET or (314,151) after
-   pin reset. Send Q and require `@F1 12 sync 81 0 0`. Restore the guest
-   and rebuild.
+   pin reset. Send Q and require `@F1 12 sync 81 0 0`.
 
 Repeat with only Command2 D2 changed from 68 to 86 hex (390 gates).
 Of 107 display transfers, only that byte changed. All eleven images
 matched the 360-gate run. This confirms the model ignores gate count.
-It gives no evidence of where the glass starts.
+It gives no evidence of where the glass starts. Restore the stock
+guest and rebuild after both runs.
 
-With D2 fixed at 68 hex, all 107 SPI transfers matched across runs. Before the fix SWRESET lost
-white and left red at (313,151). With the fix white appeared at (208,303)
+With D2 fixed at 68 hex, all 107 SPI transfers matched across
+runs. Before the fix SWRESET lost white and left red at (313,151). With the fix white appeared at (208,303)
 and red at (208,313). Pin reset preserved both and placed the new red at
 (314,151). Clearing only MADCTL misplaced both markers. Clearing only
 COLMOD lost white. Restoring the part matched all eleven full images.

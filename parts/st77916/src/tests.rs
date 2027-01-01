@@ -156,6 +156,10 @@ fn pin_reset_shortens_the_default_window_without_clearing_hidden_rows() {
     p.on_pins(128, 0);
     p.on_pins(128 | (1 << 18), 1);
     cmd(&mut p, 0x11, &[]);
+    // A two-byte RGB565 pixel is incomplete in the 18-bit reset format.
+    cmd(&mut p, 0x2c, &[0xf8, 0]);
+    assert_eq!(p.gram[0], 0xffff);
+
     cmd(&mut p, 0x3a, &[0x55]);
     cmd(&mut p, 0x2a, &[0; 4]);
     cmd(&mut p, 0x2c, &[0; 361 * 2]);
