@@ -379,7 +379,9 @@ empty slot when it probes.
 ESP-IDF 6.1 [drives D3 high][sd-d3] during setup. [Slot removal][sd-remove]
 disables that output but leaves its GPIO reservation. Both reprobes
 warned of a GPIO23 conflict until the diagnostic called
-[`gpio_reset_pin`][sd-reset] after teardown. Both CRCs stayed the same.
+[`gpio_reset_pin`][sd-reset] after teardown. Reset the [fixed D3 pad][sd-pads]
+for the selected slot. Using the caller’s GPIO23 in the slot 1 comparison
+left GPIO38 reserved. Both CRCs stayed the same after cleanup.
 
 The SDMMC test uses one running guest. Only sectors 7 and 8 differ
 between images A and B. Wait for each reply before the next step.

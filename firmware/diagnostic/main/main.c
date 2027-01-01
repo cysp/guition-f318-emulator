@@ -10,6 +10,7 @@
 #include "esp_rom_crc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal/sdmmc_periph.h"
 #include "sdmmc_cmd.h"
 #include "soc/sdmmc_struct.h"
 #include <inttypes.h>
@@ -162,7 +163,7 @@ static void probe_sdmmc(void) {
   ESP_ERROR_CHECK(sdmmc_host_deinit_slot(host.slot));
   // ESP-IDF 6.1 reserves D3 as a GPIO to enter SD mode. Slot teardown
   // disables its output but leaves that reservation for the next probe.
-  ESP_ERROR_CHECK(gpio_reset_pin(slot.d3));
+  ESP_ERROR_CHECK(gpio_reset_pin(sdmmc_slot_gpio_num[host.slot].d3));
 }
 
 static uint8_t read_go(i2c_master_dev_handle_t haptic) {
