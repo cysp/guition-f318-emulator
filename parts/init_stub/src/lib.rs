@@ -1,15 +1,27 @@
 //! Pad-bound replacements for the factory experiment's two --i2c-dev fixtures.
-//! DRV2605L sequencer and ES8389 startup registers. No audio or actuator model.
+//! Shared I²C transport for the DRV2605L sequencer and ES8389 codec.
 
 mod drv2605l;
+mod es8389;
 
 use esp_part::prelude::*;
+
+enum Peripheral {
+    Haptic(drv2605l::Sequencer),
+    Codec(es8389::Codec),
+}
+
+impl Default for Peripheral {
+    fn default() -> Self {
+        Self::Haptic(Default::default())
+    }
+}
 
 #[derive(Default)]
 struct Stub {
     bus: I2cClaim,
     registers: Vec<u8>,
-    haptic: Option<drv2605l::Sequencer>,
+    peripheral: Peripheral,
     cursor: usize,
     writes: u32,
     reads: u32,
@@ -18,6 +30,7 @@ struct Stub {
 impl Device for Stub {
     const NAME: &'static str = "init_stub";
     const ON_BUS: bool = true;
+    const ON_MESSAGE: bool = true;
 
     fn configure(&mut self, config: &PartConfig) {
         self.bus = I2cClaim {
@@ -26,24 +39,25 @@ impl Device for Stub {
             sda_pin: config.pins.get("SDA").copied(),
         };
         self.registers = vec![0; 256];
-        self.haptic = match config.addr {
+        self.peripheral = match config.addr {
             0x5a => {
                 let mut sequencer = drv2605l::Sequencer::default();
                 sequencer.reset(&mut self.registers);
-                Some(sequencer)
+                Peripheral::Haptic(sequencer)
             }
-            0x10 => {
-                self.registers[0xfd..=0xfe].copy_from_slice(&[0x83, 0x89]);
-                None
-            }
+            0x10 => Peripheral::Codec(es8389::Codec::new(config, &mut self.registers)),
             _ => panic!("unknown F318 register fixture"),
         };
     }
 
     fn claims(&self) -> Vec<Claim> {
-        vec![Claim {
+        let mut claims = vec![Claim {
             what: Some(claim::What::I2c(self.bus.clone())),
-        }]
+        }];
+        if let Peripheral::Codec(codec) = &self.peripheral {
+            claims.push(codec.claim());
+        }
+        claims
     }
 
     fn on_bus(&mut self, request: &BusRequest) -> Option<BusReply> {
@@ -65,12 +79,11 @@ impl Device for Stub {
             return Some(reply);
         }
 
-        if let Some(haptic) = &mut self.haptic {
-            for (reg, &value) in (start..end).zip(data) {
-                haptic.write(&mut self.registers, reg, value);
+        for (reg, &value) in (start..end).zip(data) {
+            match &mut self.peripheral {
+                Peripheral::Haptic(haptic) => haptic.write(&mut self.registers, reg, value),
+                Peripheral::Codec(_) => es8389::Codec::write(&mut self.registers, reg, value),
             }
-        } else {
-            self.registers[start..end].copy_from_slice(data);
         }
         self.cursor = end + tx.read_len as usize;
         reply.data = self.registers[end..self.cursor].to_vec();
@@ -81,10 +94,51 @@ impl Device for Stub {
     }
 
     fn poll(&mut self, now_ns: u64) -> Option<EmulatorMessage> {
-        if let Some(haptic) = &mut self.haptic {
-            haptic.poll(&mut self.registers, now_ns);
+        match &mut self.peripheral {
+            Peripheral::Haptic(haptic) => {
+                haptic.poll(&mut self.registers, now_ns);
+                None
+            }
+            Peripheral::Codec(codec) => codec.poll(&self.registers, now_ns),
         }
-        None
+    }
+
+    fn on_pins(&mut self, levels: u64, _: u64) {
+        if let Peripheral::Codec(codec) = &mut self.peripheral {
+            codec.pins(levels);
+        }
+    }
+
+    fn on_i2s_format(&mut self, fmt: &I2sFormat, at: u64) {
+        if let Peripheral::Codec(codec) = &mut self.peripheral {
+            codec.format(fmt, at);
+        }
+    }
+
+    fn on_i2s_out(&mut self, pcm: &[u8], at: u64) {
+        if let Peripheral::Codec(codec) = &mut self.peripheral {
+            codec.playback(&self.registers, pcm, at);
+        }
+    }
+
+    fn on_input(&mut self, name: &str) {
+        if let Peripheral::Codec(codec) = &mut self.peripheral {
+            codec.input(name);
+        }
+    }
+
+    fn audio_rate(&self, receive: bool) -> u32 {
+        match &self.peripheral {
+            Peripheral::Codec(codec) => codec.rate(receive),
+            _ => 0,
+        }
+    }
+
+    fn audio_out(&mut self, out: &mut [u8]) -> usize {
+        match &mut self.peripheral {
+            Peripheral::Codec(codec) => codec.drain(out),
+            _ => 0,
+        }
     }
 
     fn state(&self) -> Option<State> {
@@ -96,7 +150,7 @@ impl Device for Stub {
     }
 }
 
-esp_part::export_part!(Stub, buffer = 512);
+esp_part::export_part!(Stub, buffer = 8192, sounds);
 
 #[cfg(test)]
 mod tests {
@@ -142,7 +196,12 @@ mod tests {
             part.write(&[]);
             assert_eq!(part.transfer(&[id_reg], id.len() as u32).data, id);
 
-            // V1.0 selects the register, reads it separately and sets bit 7.
+            if addr == 0x10 {
+                // V1.0 releases codec isolation before accessing DVDD registers.
+                part.write(&[0xf3, 0]);
+            }
+
+            // Exercise the split read and read-modify-write used on the haptic bus.
             part.write(&[0x1a]);
             let read = part.transfer(&[], 1);
             assert_eq!(read.correlation_id, 118);
@@ -155,6 +214,49 @@ mod tests {
             assert_eq!(part.read(0xff), 0);
             assert!(!part.transfer(&[], 1).ack);
         }
+    }
+
+    #[test]
+    fn codec_isolation_and_reset_restore_digital_controls() {
+        let mut part = device(0x10);
+        part.write(&[0x46, 0x97]);
+        assert_eq!(part.read(0x46), 0xbf);
+        part.write(&[0xf3, 0]);
+        part.write(&[0x46, 0x97]);
+        assert_eq!(part.read(0x46), 0x97);
+        part.write(&[0, 0x80]);
+        assert_eq!(part.read(0x46), 0xbf);
+        part.write(&[0xfd, 0, 0]);
+        assert_eq!(part.transfer(&[0xfd], 2).data, [0x83, 0x89]);
+    }
+
+    #[test]
+    fn codec_clock_rewind_discards_pcm_until_new_formats() {
+        let mut part = device(0x10);
+        let mut fmt = I2sFormat {
+            receive: true,
+            channels: 2,
+            bits: 16,
+            sample_rate_hz: 16000,
+        };
+        part.on_i2s_format(&fmt, 10);
+        fmt.receive = false;
+        part.on_i2s_format(&fmt, 10);
+        part.on_i2s_out(&[0; 8], 20);
+        let mut output = [0; 2];
+        assert_eq!(part.audio_out(&mut output), 2);
+        let Some(esp_part::Payload::I2sIn(first)) = part.poll(20).unwrap().payload else {
+            panic!("expected microphone PCM");
+        };
+        assert_eq!(first.pcm, vec![0; 800 * 4]);
+        assert!(part.poll(20).is_none());
+        assert!(part.poll(0).is_none());
+        assert_eq!(part.audio_out(&mut output), 0);
+        assert_eq!(part.audio_rate(false), 0);
+        assert_eq!(part.audio_rate(true), 0);
+        fmt.receive = true;
+        part.on_i2s_format(&fmt, 30);
+        assert!(part.poll(30).is_some());
     }
 
     #[test]

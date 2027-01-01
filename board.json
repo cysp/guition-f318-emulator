@@ -12,7 +12,10 @@
     "codec": {
       "module": "init_stub.wasm",
       "addr": "0x10",
-      "pins": { "SDA": 42, "SCL": 43 }
+      "pins": {
+        "SDA": 42, "SCL": 43, "SCLK": 44, "DSDIN": 45,
+        "LRCK": 46, "ASDOUT": 47, "PA": 49
+      }
     },
     "dial": {
       "module": "sscm110100.wasm",
