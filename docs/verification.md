@@ -798,6 +798,16 @@ audio. Each name also matched a separate run with its own serial
 titles and paths but failed at I²S frame 0 (8000 instead of 4000).
 Restoring the payloads passed.
 
+**Does a later turn change tracks?** Repeat the [pause experiment](#factory-playback-pause)
+with the two-file card, starting with one B and timing a second A or B
+from `Playing : /music/HALF.WAV`. Across six fresh runs the title
+remained HALF at each capture and only one file start was logged.
+All began with 60,160 matching frames. A at 500, 1,050 or 2,500 ms
+and B at 500 ms gave no further audio within 5.3 seconds. B at 1,050
+or 2,500 ms added exactly the remaining 38,144 frames of HALF from
+frame 60,160, as in the one-file timing test. The matching samples
+distinguish a resumed track from a dial click or a restart.
+
 **Playback duration.** Each row below used the same two 163,840-frame
 files and the same input timing except for the number of
 [75 ms B pulses](hardware.md#dial), 150 ms apart. A single burst of
@@ -812,7 +822,7 @@ nonzero stereo frames followed each group.
 With a longer generated melody (884,736 frames of quarter-second tones),
 three, six and ten pulses produced 254,720, 549,632 and 884,736 matching
 frames respectively. Ten played the entire 20.06 seconds without a
-missing DMA buffer. These results are consistent with a wind-up music
+gap in the I²S output. These results are consistent with a wind-up music
 box. They don't establish a fixed duration per pulse. Six A pulses
 alone gave silence. So did three B followed immediately by three A.
 A centre tap and a 1.5 s centre press while idle gave no audio. A centre

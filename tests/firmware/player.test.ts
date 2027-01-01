@@ -47,18 +47,17 @@ void test("factory swipes select a WAV and two quick B pulses play it continuous
     "DAC: Playing : /music/HALF.WAV",
     "DAC: Playing : /music/TEST.WAV",
   ]);
-  for (const name of ["initial", "idle", "first", "right"])
-    assert.equal(
-      title(pixels(name)),
-      "092cc316a394ae01025a42fa28b50135fba130692b8d9b50125dc45a833e18b1",
-      name,
-    );
-  for (const name of ["left", "second"])
-    assert.equal(
-      title(pixels(name)),
-      "49a3ac17dba757dd7b734ce8ce4cd7d58812ddd760ceed3e845cb0b54e783dfa",
-      name,
-    );
+  const halfTitle = "092cc316a394ae01025a42fa28b50135fba130692b8d9b50125dc45a833e18b1";
+  const testTitle = "49a3ac17dba757dd7b734ce8ce4cd7d58812ddd760ceed3e845cb0b54e783dfa";
+  for (const [name, expected] of Object.entries({
+    initial: halfTitle,
+    idle: halfTitle,
+    first: halfTitle,
+    left: testTitle,
+    second: testTitle,
+    right: halfTitle,
+  }))
+    assert.equal(title(pixels(name)), expected, name);
 
   const pcm = Buffer.concat([half, full]);
   const bursts = musicBursts(trace, speaker(), pcm, (frame) => {
@@ -73,8 +72,8 @@ void test("factory swipes select a WAV and two quick B pulses play it continuous
   for (const [i, burst] of bursts.entries()) {
     const first = turns[i * 2 + 1];
     const second = turns[i * 2 + 2];
-    assert(first && second && second.nextTouch !== undefined);
+    assert(first && second && second.nextTouchFrame !== undefined);
     assert(Math.abs(second.ms - first.ms - 150) < 1);
-    assert(burst.start >= second.frame && burst.end < second.nextTouch);
+    assert(burst.start >= second.frame && burst.end < second.nextTouchFrame);
   }
 });

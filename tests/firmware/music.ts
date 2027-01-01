@@ -51,7 +51,8 @@ function volume(header: Buffer, files: Record<string, Buffer>) {
   const cluster = sector * card.readUInt8(13);
   const fat = sector * card.readUInt16LE(14);
   const size = sector * card.readUInt16LE(22);
-  const root = fat + size * card.readUInt8(16);
+  const fats = Array.from({ length: card.readUInt8(16) }, (_, i) => fat + i * size);
+  const root = fat + size * fats.length;
   const music = root + 32 * card.readUInt16LE(17);
   assert.equal(card.toString("ascii", 54, 59), "FAT16");
   assert.equal(cluster, 2048);
@@ -64,7 +65,6 @@ function volume(header: Buffer, files: Record<string, Buffer>) {
     card.writeUInt32LE(bytes, offset + 28);
   }
 
-  const fats = [fat, fat + size];
   for (const base of fats) card.writeUInt16LE(0xffff, base + 4);
   entry(root, "MUSIC", 2);
   entry(music, ".", 2);

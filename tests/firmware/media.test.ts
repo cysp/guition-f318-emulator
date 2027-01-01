@@ -17,7 +17,7 @@ import { reference, region } from "./references.ts";
 
 function checkPlayback(trace: Trace, wav: Buffer, pcm: Buffer) {
   const turns = musicTurns(trace, [2, 2, 2, 2, 2]);
-  const swipe = turns[3]?.nextTouch;
+  const swipe = turns[3]?.nextTouchFrame;
   assert(swipe !== undefined, "expected return swipe before clock turn");
   const boundaries = [...turns.slice(0, 4).map((turn) => turn.frame), swipe];
   const bursts = musicBursts(trace, wav, pcm);

@@ -43,8 +43,8 @@ export const playMusic = [...openPlayer, turn("b"), wait(playing, "2s")];
 
 // Count frames at each dial pulse and at the first following touch.
 // A turn can occur during a burst, so keep timestamps as well as offsets.
-export function musicTurns(trace: Trace, pins: number[]) {
-  const turns: { frame: number; ms: number; nextTouch?: number }[] = [];
+export function musicTurns(trace: Trace, pins: readonly (2 | 3)[]) {
+  const turns: { frame: number; ms: number; nextTouchFrame?: number }[] = [];
   let frame = 0;
   for (const { part, msg, t_ns } of trace) {
     if (part === "codec" && msg.I2sOut) frame += msg.I2sOut.pcm.length / 4;
@@ -60,7 +60,7 @@ export function musicTurns(trace: Trace, pins: number[]) {
     const last = turns.at(-1);
     if (part === "touch" && last) {
       assert.deepEqual(msg.PulseDrive, { pin: 8, first_level: false, widths_ns: [1000000] });
-      last.nextTouch ??= frame;
+      last.nextTouchFrame ??= frame;
     }
   }
   assert.equal(turns.length, pins.length);
