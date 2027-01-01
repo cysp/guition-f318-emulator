@@ -127,20 +127,22 @@ After `npm run guests` and `npm run build`, run
 `node --test --test-name-pattern FASTREAD tests/firmware/diagnostic.test.ts`.
 The [guest](../../firmware/diagnostic/main/main.c) receives R after
 startup, writes MADCTL A8 and COLMOD 65 under INVON and reads 0B, 0C
-and 0D. It restores 00 and 55. Check the entire original square and
-send Q. Expect these USB records after ready.
+and 0D. It restores 00 and 55 and repeats all three reads. Check the
+entire original square and send Q. Expect these USB records after ready.
 
 ```text
 @F1 1 panel 168 101 32
-@F1 2 sync 82 0 0
-@F1 3 sync 81 0 0
+@F1 2 panel 0 85 32
+@F1 3 sync 82 0 0
+@F1 4 sync 81 0 0
 ```
 
 On Apple Silicon with esp-emu 1.7.0 the original part returned empty
-[BusReply][reply] messages with ack false. The guest saw 255 three
-times. With the [read profile](../hardware/display.md#register-reads)
-the three reply bytes matched the guest record. Masking COLMOD to IFPF
-alone gave 5 instead of 101. Restoring both fields passed.
+[BusReply][reply] messages with ack false. The guest saw 255 on
+every read. With the [read profile](../hardware/display.md#register-reads)
+both sets of replies matched the guest records. Masking COLMOD to IFPF
+alone gave 5 instead of 101. Omitting the COLMOD restoration left
+101 instead of 85 in the second report. Both checks passed after restoration.
 
 For the extended probe acquire the SPI bus around the sequence and log
 `BusRequest,BusReply`. Pair by correlation ID. Use 8-bit command 0B

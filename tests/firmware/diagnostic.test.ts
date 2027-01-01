@@ -214,10 +214,10 @@ void test("ST77916 FASTREAD returns address, pixel and image modes to ESP-IDF", 
     [
       marker(want[0]),
       serial("R"),
-      wait("@F1 2 sync 82"),
+      wait("@F1 3 sync 82"),
       snap("restored"),
       serial("Q"),
-      wait("@F1 3 sync 81"),
+      wait("@F1 4 sync 81"),
       delay(20),
     ],
     { console: "usb-jtag" },
@@ -225,8 +225,9 @@ void test("ST77916 FASTREAD returns address, pixel and image modes to ESP-IDF", 
   assert.deepEqual(records(stdout), [
     want[0],
     "@F1 1 panel 168 101 32",
-    "@F1 2 sync 82 0 0",
-    "@F1 3 sync 81 0 0",
+    "@F1 2 panel 0 85 32",
+    "@F1 3 sync 82 0 0",
+    "@F1 4 sync 81 0 0",
   ]);
   assert(pixels("restored").equals(image("zero")));
 });

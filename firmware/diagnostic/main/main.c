@@ -69,15 +69,20 @@ static int panel_read(uint8_t reg) {
   return t.base.rx_data[0];
 }
 
-static void panel_probe(void) {
-  tx(0x36, (uint8_t[]){0xa8}, 1);
-  tx(0x3a, (uint8_t[]){0x65}, 1);
+static void panel_report(void) {
   int mad = panel_read(0x0b);
   int format = panel_read(0x0c);
   event("panel", mad, format, panel_read(0x0d));
+}
+
+static void panel_probe(void) {
+  tx(0x36, (uint8_t[]){0xa8}, 1);
+  tx(0x3a, (uint8_t[]){0x65}, 1);
+  panel_report();
 
   tx(0x36, (uint8_t[]){0}, 1);
   tx(0x3a, (uint8_t[]){0x55}, 1);
+  panel_report();
 }
 
 // Board pins are independent of the virtual wiring under test.
