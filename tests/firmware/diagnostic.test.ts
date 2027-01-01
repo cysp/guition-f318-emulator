@@ -384,9 +384,10 @@ void test("light sleep wakes on armed dial B, releases and answers UART0", (t) =
     assert.equal(lines.shift(), `SLEEP ${i} A=1 B=1`);
     const wake = lines.shift();
     assert(wake);
-    const [report, us] = wake.split(" us=");
-    assert.equal(report, `WAKE ${i} ESP_OK mask=${mask} ${levels}`);
-    const elapsed = Number(us);
+    const timing = / us=(\d+)$/.exec(wake);
+    assert(timing, wake);
+    assert.equal(wake.slice(0, timing.index), `WAKE ${i} ESP_OK mask=${mask} ${levels}`);
+    const elapsed = Number(timing[1]);
     if (mask === gpio) assert(elapsed >= 90000 && elapsed < 130000, wake);
     else assert(elapsed >= 140000 && elapsed < 160000, wake);
     assert.equal(lines.shift(), `READY ${i} A=1 B=1`);
