@@ -121,7 +121,6 @@ TI lists effect names (pp. 63–64) without a complete duration table.
 The model budgets one nominal 5 ms playback interval per ROM effect in
 a nonempty library. This estimate is independent of effect ID. Other
 modes, calibration, timing adjustments and actuator motion are unmodelled.
-The ES8389 still has independent startup registers only.
 
 [ti]: https://www.ti.com/lit/ds/symlink/drv2605l.pdf
 
@@ -139,8 +138,17 @@ connects it to a data line.
 
 The relevant examples are `ESP-IDF_6.1.0/demo/main/device/pinconfig.h`
 (lines 39–42), `demo/main/music/music.c` (40–41 and 92–93) and
-`ES8389/main/mic.c` (95–96). The factory firmware logged 44.1 kHz, 16-bit
-stereo. The BSP defaults to 48 kHz.
+`ES8389/main/mic.c` (95–96). The virtual board follows the sheets and
+examples. Factory V1.0 negotiated 44.1 kHz, 16-bit stereo on both data
+pads in emulation. The BSP defaults to 48 kHz.
+
+The ES8389 uses SDA/SCL on GPIO42/43 at 7-bit address 0x10. The examples
+use GPIO44 for SCLK and GPIO46 for WS. On `P_ES8389`, WS appears at C22
+but the wire at U1 pin 10 (LRCK) has no visible label. R22 is drawn as
+0 Ω between I2S_DO and MCLK. The demo disables MCLK (GPIO48), as does
+the [diagnostic](verification.md#es8389). The [emulator][claim] routes
+I²S by data pad and ignores both clock pins. A successful transfer cannot
+resolve these wiring questions.
 
 ### Speaker and headphones
 
@@ -148,6 +156,9 @@ On `P_ES8389`, LOUTP and ROUTP feed the PJ-342 jack (CN3). The jack switches
 feed the mono NS4150B amplifier and speaker U24 through equal 10 kΩ
 resistors R55/R56. This predicts that inserting a plug disconnects the
 speaker and that equal signals of opposite phase cancel in the mono mix.
+The [NS4150B][amp] (§9.5) shuts down with CTRL low. R32 pulls it low.
+The model assumes an empty jack and averages the signed DAC samples
+when GPIO49 is high. It omits amplifier gain and the output filters.
 
 For each 22 µF / 33 Ω series output and an ideal resistive load R, the
 estimated gain is R/(R+33) and the corner frequency is
@@ -164,6 +175,26 @@ Check both raw channels independently. The [part ABI][abi] supports
 interleaved slots, but the host WAV interface is mono and the
 [stock ES8311][audio] repeats one microphone signal. A mono loopback
 could hide channel duplication.
+
+### Codec controls
+
+The [model](../parts/init_stub/src/es8389.rs) implements a subset of
+[Everest’s ES8389 Rev 1.0][es89] (pp. 9, 16, 22–24, 26–28, 35, 37–38).
+It accepts normal-polarity 16-bit stereo I²S. Register 0xF3 releases
+isolation. Registers 0x20 and 0x40 select the ADC and DAC formats and
+mute channels independently. The ZIP driver’s `es8389_set_mute` writes
+0x20, so it affects capture. Digital volume steps are 0.5 dB with unity
+at 0xBF. Register 0x23 can copy one ADC channel to the other.
+
+Both differential input selectors use code 1, as in the
+[Everest driver][mux] and the ZIP’s `es8389_reg.h`. V1.0 wrote 0x10
+then 0x18 to both 0x72 and 0x73. The diagnostic injects synthetic signals
+at the ADCs. The analogue gain table on p. 35 and driver steps differ.
+The model omits analogue gain, clock generation, power sequencing and DSP.
+
+[amp]: https://datasheet.lcsc.com/datasheet/pdf/75c9de26d1ce6a24e56ace3c6df586e7.pdf?productCode=C189961
+[claim]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1053-L1085
+[mux]: https://github.com/torvalds/linux/blob/v6.18/sound/soc/codecs/es8389.c#L152-L162
 
 [alps]: https://tech.alpsalpine.com/e/products/detail/SSCM110100/
 [changes]: https://components.espressif.com/components/guition/guition_boards/changelog?language=zh

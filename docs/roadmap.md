@@ -12,11 +12,10 @@ turn can still reach the guest on resume.
 unmodified firmware. Keep the timeout control until the handler runs
 and the guest answers the next UART challenge without intervention.
 
-Add small, public diagnostic programs as individual drivers need them.
-
-| Peripheral | Evidence to collect |
-| --- | --- |
-| ES8389 | Supply independent microphone and playback signals. Check mute, gain, amplifier control, channel duplication and cancellation. |
+**Find a reproducible factory audio stimulus.** Boot and a dial turn
+produced [silent stereo samples](verification.md#factory-acceptance).
+Compare nonzero V1.0 playback with codec writes, GPIO49 and the mono
+recording. Keep vendor media local.
 
 ## When the board arrives
 
@@ -46,9 +45,12 @@ from the [emulator captures](evidence/README.md).
   Capture [GO on I²C](verification.md#drv2605l) for waits, individual LRA
   effects, cancellation and retrigger. Compare GO timing with actual motion
   before replacing the model’s nominal effect duration.
-- **Audio** — resolve [GPIO45, GPIO47 and R22](hardware.md#audio-wiring)
-  before driving the audio interface. Check both microphone openings,
-  headphone insertion and the speaker’s mono mix.
+- **Audio** — check [GPIO45, GPIO47, R22 and LRCK continuity](hardware.md#audio-wiring)
+  before driving I²S. Measure clocks and data directions. Stimulate each
+  microphone opening separately to check channel mapping, polarity and
+  analogue gain steps. Check GPIO49 shutdown, CN3 switching and stereo
+  headphone output. Compare equal and opposite phase signals at the
+  speaker with the [predicted mono mix](verification.md#es8389).
 - **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).
   With battery power and then USB, measure BAT+, VCC_OUT and BAT_ADC
   under known loads. Compare simultaneous [ADC readings](verification.md#adc)
