@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 // Four stereo cases, then the same signal with inverted polarity.
-// Keep each pair for 128 frames and repeat beyond the recording window.
+// Keep each pair for 128 frames and mark each block with a different amplitude.
 function track() {
   const pcm = Buffer.alloc(96 * 1024 * 4);
   for (let block = 0; block < 96; block++) {
@@ -76,4 +76,12 @@ export function musicCard() {
   header.copy(card, music + cluster);
   pcm.copy(card, music + cluster + header.length);
   return { card, pcm };
+}
+
+// 0xa8 is 23 half-dB steps below unity. Both DACs use this gain.
+// R55 and R56 give equal weight to the two channels with CN3 empty.
+const gain = 10 ** (-11.5 / 20);
+export function speakerSample(frame: number) {
+  const level = Math.round((4000 + 100 * Math.floor(frame / 1024)) * gain);
+  return [1064, -532, 0, level, -1064, 532, 0, -level][Math.floor(frame / 128) % 8];
 }

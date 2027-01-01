@@ -69,12 +69,23 @@ export const wait = (text: string, timeout = "500ms") => ({ "wait-serial": { tex
 export const delay = (ms: number) => ({ delay: ms + "ms" });
 export const serial = (s: string) => ({ "write-serial": s });
 
-function sdCardArgs(cwd: string, card: Buffer | null | undefined) {
+function sdCardArgs(cwd: string, card?: Buffer | null, replacement?: Buffer) {
+  if (replacement) writeFileSync(cwd + "/replacement.img", replacement);
   if (card === null) return [];
   const path = cwd + "/card.img";
   if (card === undefined) symlinkSync(resolve("dist/resources/card.img"), path);
   else writeFileSync(path, card);
   return ["--sd", "card.img,ro,slot=0"];
+}
+
+const audioFilters = {
+  controls: "BusRequest,BusReply,GpioLevel,I2sFormat,I2sOut",
+  samples: "PulseDrive,I2sFormat,I2sOut",
+};
+
+function audioArgs(audio?: keyof typeof audioFilters) {
+  if (!audio) return [];
+  return ["--part-wav", "codec=speaker.wav", "--cosim-log-filter", audioFilters[audio]];
 }
 
 export function run(
@@ -86,7 +97,9 @@ export function run(
     replacement?: Buffer;
     board?: object;
     console?: "usb-jtag" | "uart0";
-    audio?: boolean;
+    audio?: keyof typeof audioFilters;
+    psramMiB?: 8 | 16 | 32;
+    timeoutMs?: number;
     failure?: RegExp;
   } = {},
 ) {
@@ -94,7 +107,6 @@ export function run(
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFileSync(cwd + "/steps.json", JSON.stringify({ name: "F318", steps }));
   if (options.board) writeFileSync(cwd + "/board.json", JSON.stringify(options.board));
-  if (options.replacement) writeFileSync(cwd + "/replacement.img", options.replacement);
 
   const boot = firmware === null ? ["--strap-mode", "0x02"] : ["--firmware", resolve(firmware)];
   const result = spawnSync(
@@ -103,6 +115,7 @@ export function run(
       "--chip",
       "esp32s31",
       ...boot,
+      ...(options.psramMiB ? ["--psram-size", options.psramMiB + "M"] : []),
       "--net",
       "user,restrict=yes",
       "--cosim-board",
@@ -115,22 +128,15 @@ export function run(
       "never",
       "--cosim-log",
       "trace.jsonl",
-      ...(options.audio
-        ? [
-            "--part-wav",
-            "codec=speaker.wav",
-            "--cosim-log-filter",
-            "BusRequest,BusReply,GpioLevel,I2sFormat,I2sOut",
-          ]
-        : []),
+      ...audioArgs(options.audio),
       "--timeout",
       firmware === null ? "4s" : "30s",
-      ...sdCardArgs(cwd, options.card),
+      ...sdCardArgs(cwd, options.card, options.replacement),
     ],
     {
       cwd,
       encoding: "utf8",
-      timeout: firmware === null ? 5000 : 35000,
+      timeout: firmware === null ? 5000 : (options.timeoutMs ?? 35000),
       killSignal: "SIGKILL",
       env: { ...process.env, ESP_EMU_DISABLE_AUTOUPDATES: "1", RUST_LOG: "warn" },
     },

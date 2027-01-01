@@ -12,6 +12,7 @@
     "verify": "npm run check && npm test && npm run integration",
     "integration": "node --test --test-concurrency=2 tests/browser/ordering.test.ts tests/browser/viewer.test.ts tests/firmware/diagnostic.test.ts tests/host/guest.test.ts tests/host/installation.test.ts",
     "factory": "node --test --test-concurrency=1 tests/firmware/factory.test.ts tests/browser/factory.test.ts",
+    "factory:media": "node --test tests/firmware/media.test.ts",
     "guests": "bash tools/idf.sh && bash tools/esp-hal.sh",
     "diagnostic": "node --test tests/firmware/diagnostic.test.ts tests/host/guest.test.ts",
     "dev": "node dist/host/main.ts",
