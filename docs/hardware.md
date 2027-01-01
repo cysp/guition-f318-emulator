@@ -23,7 +23,7 @@ The original investigation compared GUITION’s [peripherals][early] and
 | Memory | The [red model listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM. Sheet `S31` names NRV32. [Espressif][soc] lists 16 MB PSRAM for NRV16 and 32 MB for NRV32. | Factory V1.0 tested 16 MiB of PSRAM in esp-emu. Confirm the capacity on the delivered board. |
 | Display | [GUITION][gy] specifies a 45.68 mm active diameter. [BSP release 0.3.0][changes] pairs a QSPI display with CST816S touch. | The factory firmware uses a 360 × 360 window and the tearing effect (TE) signal on GPIO19. See the [display profile](display.md). |
 | I²C | The BSP assigns touch to bus 0 and audio to bus 1. The ZIP demo swaps controller numbers on the same pins. The touch configuration lists 0x2A. | Factory scans found 7-bit addresses 0x15 and 0x5A on bus 0 and 0x10 on bus 1. The virtual parts bind to SDA and SCL pins so the guest can choose its controllers. |
-| SDMMC | The BSP selects slot 1. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The emulator uses slot 0. |
+| SDMMC | The [BSP][devices] selects slot 1 but lists CLK on GPIO24, CMD on GPIO25 and D0–D3 on GPIO20–23. These match the ZIP demo’s `pinconfig.h` and [ESP-IDF slot 0][sd-pins]. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The [diagnostic](verification.md#sdmmc) checks slot 0 with the controller in four-bit mode. |
 | LEDs | Twelve WS2812 LEDs share GPIO61 with BOOT. The BSP drives them without DMA. | The stock decoder listens on GPIO61. The factory firmware requests RMT DMA, which esp-emu 1.7.0 does not implement. |
 
 ## Dial
@@ -133,7 +133,7 @@ could hide channel duplication.
 
 [alps]: https://tech.alpsalpine.com/e/products/detail/SSCM110100/
 [changes]: https://components.espressif.com/components/guition/guition_boards/changelog?language=zh
-[devices]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L150-L187
+[devices]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L124-L187
 [es89]: https://atta.szlcsc.com/upload/public/pdf/source/20250902/D83DF6C36B2B03B18C523F480A71BD56.pdf
 [gy]: https://www.guition.com/esp32s31-display-module-/f3-esp32s31-1-8-inch-knob-grey
 [kinit]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test/main/test_accessories.c#L240-L271
@@ -142,6 +142,7 @@ could hide channel duplication.
 [manifest]: https://pan.jczn1688.com/api/manifest/HMI%20display/JC3636F318_knob_EN.zip
 [pins]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_peripherals.yaml#L1-L79
 [rd]: https://www.guition.com/esp32s31-display-module-/f3-esp32s31-1-8-inch-knob-red
+[sd-pins]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/soc/sdmmc_pins.h#L9-L23
 [soc]: https://documentation.espressif.com/esp32-s31_datasheet_en.pdf#page=16
 [zip]: https://pan.jczn1688.com/directlink/1/HMI%20display/JC3636F318_knob_EN.zip
 [audio]: https://github.com/espressif/esp-emulator/blob/v1.7.0/examples/parts/es8311/src/lib.rs

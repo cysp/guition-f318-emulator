@@ -161,6 +161,31 @@ Misrouting TE must change the second `ready` value to zero.
 Moving touch SDA to GPIO26 must cause `ESP_ERR_INVALID_RESPONSE` without
 a request reaching the touch part.
 
+### SDMMC
+
+At boot the ESP-IDF guest probes [slot 0](hardware.md#reconciling-the-sources)
+before starting the display. After rebuilding the board and guests, run
+`node --test --test-name-pattern SDMMC tests/firmware/diagnostic.test.ts`.
+
+- With a temporary 512 KiB raw image, the guest reads sectors 7 and 8 in
+  one request. Node computes CRC32 over the two distinct sectors independently
+  of the guest’s ROM routine. Expect `SDMMC slot=0 width=4 ctype=1 ssr=2 crc=644103cf`.
+- Without `--sd`, expect `SDMMC init ESP_ERR_TIMEOUT`, normal readiness and
+  a USB Serial/JTAG reply to Q. A timeout alone cannot identify a missing
+  card. Moving the image to slot 1 produced the same timeout.
+
+The [launcher](../tests/firmware/native.ts) attaches images read-only.
+Other runs keep the blank 64 MiB FAT16 card. The probe reads raw blocks
+without mounting or formatting a filesystem.
+
+On esp-emu 1.7.0, changing only the slot width to one bit preserved the
+CRC and the card’s SD Status width field (`ssr=2`). ESP-IDF’s selected
+width fell to 1 and the [controller’s CTYPE register][ctype] changed from
+1 to 0. The test checks both settings. This verifies the guest’s four-bit
+configuration and data delivery. Individual data lines remain unverified.
+
+[ctype]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/sdmmc_struct.h#L245-L265
+
 ## Rust interrupt control
 
 Run `FIRMWARE=.local/poll.bin node dist/host/main.ts --headless`. After

@@ -60,15 +60,27 @@ export const wait = (text: string, timeout = "500ms") => ({ "wait-serial": { tex
 export const delay = (ms: number) => ({ delay: ms + "ms" });
 export const serial = (s: string) => ({ "write-serial": s });
 
+function sdCardArgs(cwd: string, card: Buffer | null | undefined) {
+  if (card === null) return [];
+  const path = cwd + "/card.img";
+  if (card === undefined) symlinkSync(resolve("dist/resources/card.img"), path);
+  else writeFileSync(path, card);
+  return ["--sd", "card.img,ro,slot=0"];
+}
+
 export function run(
   t: TestContext,
   firmware: string | null,
   steps: ReturnType<typeof cmd | typeof wait | typeof delay | typeof serial>[],
-  options: { board?: object; console?: "usb-jtag" | "uart0"; failure?: RegExp } = {},
+  options: {
+    card?: Buffer | null;
+    board?: object;
+    console?: "usb-jtag" | "uart0";
+    failure?: RegExp;
+  } = {},
 ) {
   const cwd = mkdtempSync(resolve(tmpdir(), "F318 native "));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  symlinkSync(resolve("dist/resources/card.img"), cwd + "/card.img");
   writeFileSync(cwd + "/steps.json", JSON.stringify({ name: "F318", steps }));
   if (options.board) writeFileSync(cwd + "/board.json", JSON.stringify(options.board));
 
@@ -93,8 +105,7 @@ export function run(
       "trace.jsonl",
       "--timeout",
       firmware === null ? "4s" : "30s",
-      "--sd",
-      "card.img,ro,slot=0",
+      ...sdCardArgs(cwd, options.card),
     ],
     {
       cwd,
