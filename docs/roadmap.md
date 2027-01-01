@@ -4,18 +4,13 @@
 
 ### Priority order
 
-1. **Check what [touch](hardware.md#touch) firmware actually requires.**
-   Compare GUITION's CST816 driver and V1.0 with the same press, move
-   and release. Change only the simulated chip ID, then separately vary
-   INT duration and scan phase. Check I²C reads and resulting pixels.
-   Distinguish a rejected ID from a missed interrupt or a polling path.
-2. **Check [SD pin ownership](verification.md#does-the-card-require-a-routed-clock)
+1. **Check [SD pin ownership](verification.md#does-the-card-require-a-routed-clock)
    across teardown.** Inspect the ESP-IDF release path. Read the dedicated
    selector and GPIO24 configuration before init, after deinit and after
    reclaiming CLK as GPIO. Compare slot 0, slot 1 and no card. A CRC can
    pass with CLK disconnected. Require a separate GPIO observation before
    claiming that the pad is available for another peripheral.
-3. **Check whether [factory repeat mode](verification.md#factory-player-controls)
+2. **Check whether [factory repeat mode](verification.md#factory-player-controls)
    depends on the audio format.** Keep list repeat and the same dial
    sequence. Compare two short generated MP3s with the WAV control.
    Verify each file alone before testing for a transition. Require
@@ -80,8 +75,13 @@ from the [emulator captures](evidence/README.md).
 - **Input** — measure dial direction, contact polarity, pulse width and
   bounce. Compare GPIO2 polling and interrupt dispatch with ESP-IDF and
   [esp-hal](verification.md#rust-interrupt-control), including a UART
-  response after the interrupt. Confirm the touch controller's 7-bit
-  address and ID, coordinates, interrupt timing and release.
+  response after the interrupt.
+- **Touch** — identify the fitted controller and firmware revision.
+  Record its 7-bit address and ChipID at 0xA7. Capture GPIO8 alongside
+  SDA and SCL during press, move, hold and release. Measure polarity,
+  pulse width and repetition. Compare the coordinates and report timing
+  with [polling and interrupt-driven reads](touch.md), including short
+  taps at different phases. Check whether release generates an interrupt.
 - **Light sleep** — compare [timer and GPIO2 wake](verification.md#light-sleep)
   with the actual dial pulse widths. Measure sleep current, wake latency
   and contact bounce. Record the wake mask, release and next UART reply.

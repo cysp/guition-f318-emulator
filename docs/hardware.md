@@ -101,7 +101,8 @@ contact bounce or minimum physical pulse width.
 
 Sheet `PWR` connects FPC2 pins 1–4 to INT, reset, SDA and SCL on GPIO8–11.
 The [CST816 part](../parts/cst816/src/lib.rs) uses active-low reset.
-It returns `0xB5` at `0xA7`. This is a simulated ID. The [register
+It returns `0xB5` at `0xA7`. GUITION’s board test and factory V1.0
+[accepted four simulated IDs](touch.md#evidence). The [register
 description, pp. 1–2](https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf)
 names ChipID without specifying its value. GUITION’s archived
 `esp_lcd_touch_cst816s.c` reads the count from `0x02` followed by X and Y,
@@ -110,7 +111,8 @@ A read from zero returns the 15-byte report
 used by the factory firmware. Continued reads share one sample.
 
 The part samples one contact every 10 ms of virtual time and pulses INT low
-for 1 ms when the sample changes. A tap between scans can disappear. Release
+for 1 ms when the sample changes. [Short taps](touch.md#short-taps) can
+fall between scans or between guest reads. Release
 reports zero contacts. Reset clears the reported sample and suppresses reads.
 Gesture, pressure and additional contact fields stay at zero. Unsupported
 register operations increment `unsupported` and return a NACK.
