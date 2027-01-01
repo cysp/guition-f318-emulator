@@ -4,13 +4,7 @@
 
 ### Priority order
 
-1. **Check [SD pin ownership](verification.md#does-the-card-require-a-routed-clock)
-   across teardown.** Inspect the ESP-IDF release path. Read the dedicated
-   selector and GPIO24 configuration before init, after deinit and after
-   reclaiming CLK as GPIO. Compare slot 0, slot 1 and no card. A CRC can
-   pass with CLK disconnected. Require a separate GPIO observation before
-   claiming that the pad is available for another peripheral.
-2. **Check whether [factory repeat mode](verification.md#factory-player-controls)
+1. **Check whether [factory repeat mode](verification.md#factory-player-controls)
    depends on the audio format.** Keep list repeat and the same dial
    sequence. Compare two short generated MP3s with the WAV control.
    Verify each file alone before testing for a transition. Require
@@ -64,7 +58,8 @@ from the [emulator captures](evidence/README.md).
   asymmetric colour pattern to check orientation, row
   offset and inversion. Measure backlight and TE timing.
 - **SDMMC** — resolve the [slot 0 vs slot 1 discrepancy](verification.md#can-the-same-pins-select-either-slot).
-  Check continuity from CARD1 to GPIO20–25 before driving the bus.
+  Check continuity from CARD1 to GPIO20–25. Check both GPIO20–25 and
+  GPIO35–40 for other drivers before driving either slot.
   Record CTYPE, the dedicated selector and both groups' mux settings.
   With a known card, record CLK, CMD and D0–D3 during a four-bit read,
   compare the sector CRC and repeat without the card. A timeout alone
@@ -72,6 +67,11 @@ from the [emulator captures](evidence/README.md).
   CARD1 pin 9 is unconnected and [replace the idle card](verification.md#replace-a-card-between-reads)
   with one carrying different data. Measure recovery time and verify
   the new CRC and a subsequent serial reply without rebooting.
+  With the card removed,
+  [test CLK reuse after teardown](verification.md#who-controls-clk-after-teardown).
+  Compare GPIO24 at CARD1 pin 5 after slot 0 and slot 1 probes, first
+  with the selector left as found and then on the generic path. Record
+  the actual waveform and verify a later SD read after reinitialisation.
 - **Input** — measure dial direction, contact polarity, pulse width and
   bounce. Compare GPIO2 polling and interrupt dispatch with ESP-IDF and
   [esp-hal](verification.md#rust-interrupt-control), including a UART
