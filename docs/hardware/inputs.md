@@ -68,7 +68,8 @@ during contact. We use one opportunity per scan and combine both sources
 into one pulse. Masking IRQs leaves reports current. While a requested
 pulse is low, changes still update the report but can go unannounced,
 including release. This avoids queuing stale edges under [esp-emu's
-waveform rules][pulse]. The phase, cadence and overlap policy are assumptions.
+waveform rules][pulse]. A GPIO9 reset cannot cancel a submitted pulse.
+The phase, cadence and overlap policy are assumptions.
 
 The model stays in normal mode. V1.4 §§4.1–4.4 distinguish automatic
 standby from commanded sleep. The SDK adds 0xE5 = 0x03 for sleep and
@@ -79,5 +80,5 @@ pending [variant and timing checks](../measurements.md).
 [en]: https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf
 [sdk]: https://cdn.static.spotpear.com/uploads/picture/learn/common-lcd/lcd/1.28inch-round-lcd/CST816S%20Register%20Description-20190912.pdf
 [sheet]: https://files.waveshare.com/wiki/common/CST816S_Datasheet_EN.pdf
-[pulse]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1447-L1454
+[pulse]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1447-L1460
 [alps]: https://tech.alpsalpine.com/e/products/detail/SSCM110100/

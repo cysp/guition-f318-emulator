@@ -53,8 +53,9 @@ To repeat, add serial commands after `ready` for two-byte
 return code, bytes and `edges[8]` even on errors. Rebuild the copy with
 the settings in [tools/idf.sh](../../tools/idf.sh). Use USB Serial/JTAG,
 the trace filter below and a fresh flash copy. Wait for each sync reply
-and another 10 ms. Read ED/EE/FA together with a separate poll of
-0x02 on each readback. Match replies by correlation ID. Values below are hex.
+and another 10 ms. For readback, read ED, EE and FA individually,
+then poll 0x02. Match replies by correlation ID. Register addresses and
+bytes are hexadecimal. Coordinates and delays are decimal.
 
 1. Read ED/EE/FA (0A/01/20). Write ED=01, read back and press (261,151).
    After 45 ms the pixel was white and the poll returned `01 01 05 00 97`.
@@ -76,6 +77,14 @@ and another 10 ms. Read ED/EE/FA together with a separate poll of
 5. Write EE=00 and FA=80. Both NACKed and readback stayed C8/01/60.
    Hold GPIO9 low for 20 ms, raise it and wait 120 ms. Readback returned
    to 0A/01/20 and the guest answered Q.
+
+For a separate reset control, start fresh, write ED=C8 and hold
+(261,151). After the first falling edge, pull GPIO9 low for 2 ms.
+Sample GPIO8 and the edge count every millisecond for 28 ms. Reset
+restored 0A/01/20 and the held contact. The original 20 ms pulse
+continued across reset. Forgetting that pulse on reset caused a second
+falling edge about 18 ms after reset release. Retaining its deadline
+gave one edge total.
 
 The [part tests](../../parts/cst816/src/lib.rs) place scans inside split
 reads and check exact boundaries independently of guest scheduling.

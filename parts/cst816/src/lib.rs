@@ -32,7 +32,8 @@ struct Touch {
     position: Option<(u16, u16)>,
     reported: Option<(u16, u16)>,
     config: Config,
-    last: Option<u64>,
+    last: u64,
+    scanned: bool,
     low_until: u64,
     reads: u32,
     unsupported: u32,
@@ -151,13 +152,13 @@ impl Device for Touch {
         // Use the current period for both timestamps so changing it doesn't
         // generate a scan by itself or leave an old deadline in force.
         let period = u64::from(self.config.period) * 10_000_000;
-        if let Some(last) = self.last.replace(now) {
-            if now < last {
-                self.low_until = 0;
-            } else if now / period == last / period {
-                return None;
-            }
+        let last = std::mem::replace(&mut self.last, now);
+        if now < last {
+            self.low_until = 0;
+        } else if self.scanned && now / period == last / period {
+            return None;
         }
+        self.scanned = true;
 
         let changed = self.reported != self.position;
         self.reported = self.position;
@@ -180,8 +181,8 @@ impl Device for Touch {
             self.sample = [0; 15];
             self.reg = 0;
             self.config = Config::default();
-            self.last = None;
-            self.low_until = 0;
+            // RST resets sampling, but esp-emu still owns the GPIO8 waveform.
+            self.scanned = false;
         }
     }
 
@@ -234,6 +235,30 @@ mod tests {
             panic!()
         };
         *width
+    }
+
+    #[test]
+    fn peripheral_reset_cannot_cancel_a_pulse_but_rewind_can() {
+        let mut t = Touch {
+            int: Some(8),
+            reset: Some(9),
+            ..Default::default()
+        };
+        assert!(write(&mut t, &[0xed, 200]));
+        t.on_input("down:1,2");
+        assert_eq!(pulse_width(&mut t, 10_000_000), 20_000_000);
+        t.on_pins(0, 11_000_000);
+        t.on_pins(512, 13_000_000);
+        assert!(t.poll(13_000_000).is_none());
+        assert_eq!(read(&mut t, Some(2), 5).data, [1, 0, 1, 0, 2]);
+        t.on_input("up");
+        assert!(t.poll(20_000_000).is_none());
+        t.on_input("down:3,4");
+        assert_eq!(pulse_width(&mut t, 30_000_000), 1_000_000);
+
+        t.on_pins(0, 30_100_000);
+        t.on_pins(512, 30_200_000);
+        assert_eq!(pulse_width(&mut t, 0), 1_000_000);
     }
 
     #[test]
