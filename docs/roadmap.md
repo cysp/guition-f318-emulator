@@ -4,12 +4,7 @@
 
 ### Priority order
 
-1. **Test card replacement and recovery.** Extend the [slot 0 read](verification.md#sdmmc)
-   to run again on command. [Eject][sd] the card, check for an error and
-   a serial reply, then insert a different read-only image. Reinitialise
-   and require the second image’s CRC at the same sectors. This detects
-   stale reads that a reboot with the same card would hide.
-2. **Check factory media playback at different memory sizes.** Repeat the
+1. **Check factory media playback at different memory sizes.** Repeat the
    [factory playback](verification.md#factory-music-playback) at the
    [three PSRAM sizes](verification.md#factory-psram) through track end,
    replay and return to the menu. Check sample continuity, allocation
@@ -40,8 +35,6 @@ Before adding viewer controls, define how to pause command submission,
 handle outstanding input and recover control after a halt. A timed-out
 turn can still reach the guest on resume.
 
-[sd]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
-
 ## When the board arrives
 
 Record the PCB revision, firmware identity and measurement conditions.
@@ -62,7 +55,10 @@ from the [emulator captures](evidence/README.md).
   Check continuity from CARD1 to GPIO20–25 before driving the bus.
   With a known card, record CLK, CMD and D0–D3 during a four-bit read,
   compare the sector CRC and repeat without the card. A timeout alone
-  cannot distinguish a missing card from the wrong slot.
+  cannot distinguish a missing card from the wrong slot. Check whether
+  CARD1 pin 9 is unconnected and [replace the idle card](verification.md#replace-a-card-between-reads)
+  with one carrying different data. Measure recovery time and verify
+  the new CRC and a subsequent serial reply without rebooting.
 - **Input** — measure dial direction, contact polarity, pulse width and
   bounce. Compare GPIO2 polling and interrupt dispatch with ESP-IDF and
   [esp-hal](verification.md#rust-interrupt-control), including a UART

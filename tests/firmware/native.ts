@@ -83,6 +83,7 @@ export function run(
   steps: ReturnType<typeof cmd | typeof wait | typeof delay | typeof serial>[],
   options: {
     card?: Buffer | null;
+    replacement?: Buffer;
     board?: object;
     console?: "usb-jtag" | "uart0";
     audio?: boolean;
@@ -93,6 +94,7 @@ export function run(
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFileSync(cwd + "/steps.json", JSON.stringify({ name: "F318", steps }));
   if (options.board) writeFileSync(cwd + "/board.json", JSON.stringify(options.board));
+  if (options.replacement) writeFileSync(cwd + "/replacement.img", options.replacement);
 
   const boot = firmware === null ? ["--strap-mode", "0x02"] : ["--firmware", resolve(firmware)];
   const result = spawnSync(
