@@ -234,6 +234,71 @@ Treat mismatches as diagnostic. Rejecting them would discard valid writes
 before touch setup. These observations establish neither physical pad
 levels nor how the emulator chooses among simultaneous routes.
 
+### D3 and touch setup
+
+In a temporary ESP-IDF diagnostic, extend `report_spi_pins` to GPIO9–18. Leave
+the GPIO18 pulse at startup. Move GPIO9 output configuration and its
+20 ms low pulse together, waiting 120 ms after release. Try this just
+before I²C setup and again after adding the touch device but before
+reading its ID. At row 180, use `dot` to write A53C at column 173 before
+GPIO9 setup and 5AC3 at 174 after release. Capture after `ready`.
+
+| Quad writes | GPIO9 mux/output | Reported D0–D3 |
+| --- | --- | --- |
+| Before either setup | 0/256 | 11, 15, 16, 9 |
+| GPIO9 only | 1/256 | 11, 15, 16, 17 |
+| I²C only | 0/256 | 14, 15, 16, 9 |
+| Both | 1/256 | 14, 15, 16, 17 |
+
+GPIO17 stayed at 1/56 ([SPI2 HOLD output][signals]). After I²C setup,
+switching just the [GPIO9 mux][hold] (include `soc/io_mux_reg.h`) with
+`PIN_FUNC_SELECT(IO_MUX_GPIO9_REG, FUNC_GPIO9_GPIO9)` moved the D3
+report to 17 before any GPIO9 pulse. An extra 1234 pixel at (175,180)
+gave 1045A5. Both setup orders matched the full expected image,
+including A5A6E7 and 5A5918 at the new positions. The guest
+read ChipID 181 and answered Q. In a repeat of the [GUITION touch
+run](guition.md#display-and-touch), all 1,031 quad writes reported D3
+on GPIO9. Both touch points were white again. Transfer counts describe
+individual captures.
+
+## Separate resets
+
+After `npm run guests` and `npm run build`, run
+`node --test --test-name-pattern "resets isolate" tests/firmware/diagnostic.test.ts`.
+Send I on UART0 after the [Rust panel guest](input.md#rust-display-and-touch)
+prints `D13 ID 181`. It selects haptic library 6, drives one reset low,
+waits 20 ms, reads touch ChipID, attempts a quad write to columns
+179–180 of row 180 and reads the library. Capture on each `D13 RESET` report
+(pin, decimal ChipID or −1 for NACK, library). It waits 50 ms before
+releasing each pin and 120 ms before continuing.
+
+| Pin held low | Touch 0x15, register A7 | Quad data | Display | DRV2605L 0x5A, register 03 |
+| --- | --- | --- | --- | --- |
+| GPIO9 | NACK | F8 00 00 1F | Blue marker beside red guard | ACK, 6 |
+| GPIO18 | ACK, B5 | FF FF FF FF | Black | ACK, 6 |
+
+On Apple Silicon with esp-emu 1.7.0 the trace placed each group of
+transactions inside its own low interval. Four white bytes would change
+the first pixel in either RGB565 or the RGB666 reset format. After
+wake (`D13 RX 49`), the red and blue pixels remained without redrawing.
+The test covers the blue marker at (180,180) with a white touch point,
+releases it and checks the Q reply (`D13 RX 51`). It compares the entire
+square at all five captures.
+
+Swapping the RST assignments in the assembled board still passed the
+original Rust polling test. The new check failed with the touch responses
+reversed. Accepting window and pixel writes during LCD reset or clearing
+RAM on reset each failed the retained image check. Redrawing the initial
+green marker on release failed the final image check. All passed after
+restoration.
+
+An independent ESP-IDF probe used controller CS, selected RGB565 and
+sent just the second pixel during each reset. The same I²C replies
+and visible colours arrived. After releasing GPIO18,
+[FASTREAD](#register-readback) returned 00 06 00 before wake. Allowing
+all writes during reset changed COLMOD to 55. These are [peripheral
+resets](../hardware.md#reset-domains), separate from EN and power loss.
+
 ## Rust chip select and data direction
 
 The [Rust guest](input.md#rust-display-and-touch) drives GPIO13
@@ -329,6 +394,7 @@ emulator traffic. Physical bus timing remains unmeasured.
 [dis]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/spi_reg.h#L505-L556
 [select]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_gpspi/esp32s31/include/hal/spi_ll.h#L742-L753
 [pins]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_peripherals.yaml#L48-L74
+[hold]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/io_mux_reg.h#L191-L193
 [mux]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/io_mux_reg.h#L206-L207
 [signals]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/include/soc/gpio_sig_map.h#L119-L149
 [claim]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L557-L578

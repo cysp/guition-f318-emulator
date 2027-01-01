@@ -42,6 +42,12 @@ placement. The names below refer to the [vendor archive](#reconciling-the-source
 
 ### Reset domains
 
+Core PWR routes touch reset (GPIO9), LCD D3 (GPIO17) and LCD reset
+(GPIO18) to FPC2 pins 2, 13 and 14 respectively. CONN U13 shares
+the touch bus with its enable tied high. In the [separate reset probe](experiments/display.md#separate-resets)
+each low reset affected only its intended peripheral. A reported
+SPI pad can change without changing these connections.
+
 A chip reset preserves the [emulator process](architecture.md#session-lifetime).
 The [diagnostic](../firmware/diagnostic/main/main.c) then drives GPIO18 and
 GPIO9 low together, masking what the peripherals retained. A host restart
