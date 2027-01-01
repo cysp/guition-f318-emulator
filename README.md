@@ -81,9 +81,12 @@ physical F318 yet.
 
 - The read-only microSD card is blank. Missing font and video messages
   from the factory firmware are expected.
+- The [ES8389 diagnostic](docs/verification.md#es8389) uses two synthetic
+  microphone inputs and records the mono speaker mix to WAV. The viewer
+  has no live audio.
 - The [haptic sequencer](docs/hardware.md#haptic-driver) supports
-  internal triggers and cancellation. Audio supports startup registers
-  only. There’s no sound or vibration. The [ADC source](docs/verification.md#adc)
+  internal triggers and cancellation without physical vibration.
+  The [ADC source](docs/verification.md#adc)
   simulates the divider output. Its position does not indicate battery charge.
 - esp-emu 1.7.0 lacks the RMT DMA support the factory firmware uses for
   the LED ring. [Rust GPIO interrupts](docs/verification.md#rust-interrupt-control)

@@ -1,3 +1,4 @@
+#include "audio.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
@@ -334,6 +335,8 @@ void app_main(void) {
     uint8_t b;
     int n = usb_serial_jtag_read_bytes(&b, 1, 1);
     if (n == 1) {
+      if (b == 'A')
+        probe_audio();
       if (b == 'V')
         sample_rail();
       event("sync", b, count, down);

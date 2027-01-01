@@ -192,6 +192,49 @@ Misrouting TE must change the second `ready` value to zero.
 Moving touch SDA to GPIO26 must cause `ESP_ERR_INVALID_RESPONSE` without
 a request reaching the touch part.
 
+### ES8389
+
+After rebuilding, run `node --test --test-name-pattern ES8389 tests/firmware/diagnostic.test.ts`.
+For a [native session](#native-control), add `--console usb-jtag` and
+`--part-wav codec=.local/speaker.wav` to the launch command. After
+`ready`, send these commands on the control connection.
+
+```text
+part codec input set:mic1-hz=1000
+part codec input set:mic2-hz=2000
+```
+
+Type `A` and press Return in the emulator terminal.
+The [guest](../firmware/diagnostic/main/audio.c)
+reads `ES8389 id=8389` over I²C, then captures 16 kHz stereo. Both square
+waves default to silence. Set a frequency to zero to disable it. The guest
+drains the [50 ms input queue][pcm] before each measurement and counts
+sign changes over a circular 256-frame window.
+
+| Capture | ADC1 peak / edges | ADC2 peak / edges |
+| --- | --- | --- |
+| Separate inputs | 10000 / 32 | 10000 / 64 |
+| Copy ADC1 to ADC2 | 10000 / 32 | 10000 / 32 |
+| Restore routing, mute ADC1 and attenuate ADC2 by 20 dB | 0 / 0 | 1000 / 64 |
+
+Playback uses independent 64-frame bursts. The test checks every signed
+16-bit stereo frame in the trace and every mono sample in the WAV.
+Left only, right only, opposite phase and equal phase yield 4000, −2000,
+0 and 4000, followed by the inverted pattern. The guest repeats the burst
+with DAC1 muted, DAC2 attenuated by 20 dB, the amplifier off and then
+normal operation restored. The stereo signal continues during shutdown.
+Expect `@F1 1 sync 65 0 0` after playback. Type `Q` and press Return to
+check for `sync 81 0 0`. Each newline adds a `sync 10` record that the
+scripted test omits. Press Ctrl-C to finalise the WAV.
+
+Moving one [board](../board.json) pin at a time to GPIO50 and rebuilding
+lost the capture tones (ASDOUT), lost the transmit format (DSDIN) or
+left the speaker active during shutdown (PA). Restoring the pins passed
+the same test. See [audio wiring](hardware.md#audio-wiring) before using
+physical hardware.
+
+[pcm]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/PART_ABI.md#L478-L511
+
 ### ADC
 
 After rebuilding, run `node --test --test-name-pattern ADC2 tests/firmware/diagnostic.test.ts`.
@@ -420,6 +463,12 @@ The native trace checks all seven pulse requests, the RGB565 frame sequence,
 haptic and codec startup traffic, both touch selections and zero-contact
 releases. A swipe may skip sampled points but must follow the submitted
 path in order and open the menu.
+
+The native test checks that V1.0 configures both I²S directions for
+44.1 kHz, 16-bit stereo. In a separate recording we turned the dial
+(`b`) 300 virtual ms after `BOOT_FINISHED` and stopped 600 ms later.
+All 82,176 stereo frames and corresponding speaker samples were zero.
+Nonzero factory playback remains unverified.
 
 V1.0 selects haptic library 6, reads feedback register `0x1A`, sets
 the LRA bit and selects mode 0. With the [TI reset value](hardware.md#haptic-driver)
