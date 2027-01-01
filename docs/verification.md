@@ -706,6 +706,8 @@ Run `npm run factory:pause` locally after the [factory setup](#factory-psram).
 The [probe](../tests/firmware/pause.test.ts) boots a fresh 16 MiB session
 per case. It uses the [same music selection](#factory-music-playback)
 and observes 5,300 virtual ms after the first `Playing` message.
+It checks for a partial track, uninterrupted completion or completion
+in two bursts as appropriate, allowing the exact split to vary.
 
 **Timing.** Keep the 98,304-frame card fixed. Immediately after the
 serial wait, schedule `part dial input b after MS` or omit it. Each
@@ -719,8 +721,8 @@ All continuations started at frame 60,160 with the expected mono mix.
 | 1,050 ms | Active | 38,144 |
 | 2,500 ms | Silent | 38,144 |
 
-Advancing just the 1,050 ms pulse by 50 ms failed the completion check
-with 60,160 of 98,304 frames. Restoring the delay passed. This brackets
+Advancing just the 1,050 ms pulse by 50 ms gave only the first burst
+of 60,160 frames. Restoring the delay passed. This brackets
 the change for these inputs without assuming a universal cutoff.
 
 On Apple Silicon with esp-emu 1.7.0, [`part clock`][pause-clock] read

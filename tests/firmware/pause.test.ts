@@ -17,21 +17,21 @@ function bufferEndMs(trace: Trace, frame: number) {
 
 // Keep the card constant for the timing series and use a single turn for
 // the length series. All delays after the first turn share one serial anchor.
-for (const [blocks, second] of [
-  [96],
-  [96, 500],
-  [96, 1000],
-  [96, 1050],
-  [96, 2500],
-  [58],
-  [59],
-  [160],
+for (const { blocks, second, outcome } of [
+  { blocks: 96, second: null, outcome: "partial" },
+  { blocks: 96, second: { ms: 500, phase: "active" }, outcome: "partial" },
+  { blocks: 96, second: { ms: 1000, phase: "active" }, outcome: "partial" },
+  { blocks: 96, second: { ms: 1050, phase: "active" }, outcome: "resumed" },
+  { blocks: 96, second: { ms: 2500, phase: "silent" }, outcome: "resumed" },
+  { blocks: 58, second: null, outcome: "complete" },
+  { blocks: 59, second: null, outcome: "partial" },
+  { blocks: 160, second: null, outcome: "partial" },
 ] as const) {
-  const input = second === undefined ? "one turn" : "second turn after " + second + " ms";
+  const input = second === null ? "one turn" : "second turn after " + second.ms + " ms";
   void test(`factory pause, ${blocks * 1024} frames, ${input}`, (t) => {
     const { card, pcm } = musicCard(blocks);
     const steps = [...playMusic];
-    if (second !== undefined) steps.push(cmd("part dial input b after " + second));
+    if (second !== null) steps.push(cmd("part dial input b after " + second.ms));
     steps.push(delay(5300));
     const { stdout, trace, speaker } = run(t, factoryImage(), steps, {
       card,
@@ -40,7 +40,7 @@ for (const [blocks, second] of [
     });
 
     assert.equal(stdout.split(playing).length - 1, 1);
-    const pulses = musicTurns(trace, second === undefined ? [2] : [2, 2]).map((turn) => turn.ms);
+    const pulses = musicTurns(trace, second === null ? [2] : [2, 2]).map((turn) => turn.ms);
     const bursts = musicBursts(trace, speaker(), pcm);
     const first = bursts[0];
     const firstPulse = pulses[0];
@@ -48,15 +48,18 @@ for (const [blocks, second] of [
     const start = bufferEndMs(trace, first.start);
     const end = bufferEndMs(trace, first.end - 1);
     assert(start > firstPulse);
-    if (second !== undefined) {
+    if (second !== null) {
       const next = pulses[1];
       assert(next !== undefined && next > start);
-      assert.equal(next < end, second !== 2500, "second pulse during first burst");
+      assert.equal(next < end, second.phase === "active", "second pulse phase");
+      const resume = bursts[1];
+      if (resume) assert(bufferEndMs(trace, resume.start) > next, "audio resumed before input");
     }
 
     const total = bursts.reduce((sum, burst) => sum + burst.length, 0);
-    assert(first.length >= 58 * 1024 && total <= pcm.length / 4);
-    if (second === 1050 || second === 2500) assert.equal(total, pcm.length / 4);
+    assert.equal(bursts.length, outcome === "resumed" ? 2 : 1, "active bursts");
+    if (outcome === "partial") assert(total >= 58 * 1024 && total < pcm.length / 4);
+    else assert.equal(total, pcm.length / 4);
 
     t.diagnostic("B pulses at " + pulses.join(", ") + " ms");
     for (const burst of bursts) {
