@@ -124,10 +124,12 @@ void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
   }
 
   const haptic = i2c(trace, "haptic", 0, 0x5a);
-  assert.deepEqual(haptic.slice(3, 6), [
+  assert.deepEqual(haptic.slice(2, 7), [
+    { write: [3, 6], read: [] },
     { write: [0x1a], read: [] },
-    { write: [], read: [0] },
-    { write: [0x1a, 0x80], read: [] },
+    { write: [], read: [0x36] },
+    { write: [0x1a, 0xb6], read: [] },
+    { write: [1, 0], read: [] },
   ]);
 
   const codec = i2c(trace, "codec", 1, 0x10);
