@@ -4,12 +4,11 @@
 
 ### Priority order
 
-1. **Distinguish track selection from playback control.** Repeat the
-   [dial timing experiment](verification.md#factory-playback-pause) with
-   two WAV files of equal length and distinct PCM. Compare the displayed
-   name, serial path and next samples after B and A. Keep the one-file
-   case as a control. Check for a preview, restart or continuation before
-   assigning player semantics to a turn.
+1. **Check whether [factory repeat mode](verification.md#factory-player-controls)
+   depends on the audio format.** Keep list repeat and the same dial
+   sequence. Compare two short generated MP3s with the WAV control.
+   Verify each file alone before testing for a transition. Require
+   the second path and its distinct audio without further input.
 
 ### Revisit when prerequisites change
 
@@ -83,8 +82,11 @@ from the [emulator captures](evidence/README.md).
   Replay the [factory WAV test](verification.md#factory-music-playback)
   at volume 70. Record dial edges and I²S through the
   [pause and replay sequence](verification.md#factory-psram). Compare
-  one turn with a [second turn during audio](verification.md#factory-playback-pause)
-  and another after silence. Record the last active sample in each case.
+  one turn with [closely spaced B pulses](verification.md#factory-player-controls),
+  a [second turn during audio](verification.md#factory-playback-pause)
+  and another after silence. Record the physical direction, contact
+  count per revolution and last active sample in each case. Check
+  horizontal swipes and list repeat on the same two-file card.
   Check GPIO49 shutdown at U11 CTRL, verify CN3 switching
   and compare the two headphone channels with the speaker mix. Measure
   attenuation and cancellation before drawing conclusions about loudness.
