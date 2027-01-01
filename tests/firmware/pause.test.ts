@@ -2,17 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { factoryImage, musicTurns, playing, playMusic } from "./factory.ts";
-import { musicBursts, musicCard } from "./music.ts";
+import { musicBursts, musicCard, musicFrameTime } from "./music.ts";
 import { cmd, delay, run, type Trace } from "./native.ts";
 
 function bufferEndMs(trace: Trace, frame: number) {
-  let offset = 0;
-  for (const { part, msg, t_ns } of trace) {
-    if (part !== "codec" || !msg.I2sOut) continue;
-    offset += msg.I2sOut.pcm.length / 4;
-    if (frame < offset) return t_ns / 1e6;
-  }
-  assert.fail("missing I²S frame " + frame);
+  return musicFrameTime(trace, frame).bufferEndMs;
 }
 
 // Keep the card constant for the timing series and use a single turn for

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { factoryImage, hash, musicTurns, openPlayer, swipe, tap, turn } from "./factory.ts";
-import { musicBursts, playerCard } from "./music.ts";
+import { musicBursts, musicFrameTime, playerCard } from "./music.ts";
 import { cmd, delay, run, snap } from "./native.ts";
 
 // Only the title. The surrounding gears move independently.
@@ -74,6 +74,8 @@ void test("factory swipes select a WAV and two quick B pulses play it continuous
     const second = turns[i * 2 + 2];
     assert(first && second && second.nextTouchFrame !== undefined);
     assert(Math.abs(second.ms - first.ms - 150) < 1);
-    assert(burst.start >= second.frame && burst.end < second.nextTouchFrame);
+    // The pulse can arrive inside the buffer containing the first active sample.
+    assert(musicFrameTime(trace, burst.start).startMs > second.ms, "audio before second pulse");
+    assert(burst.end < second.nextTouchFrame);
   }
 });

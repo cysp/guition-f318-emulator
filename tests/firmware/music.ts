@@ -125,6 +125,19 @@ function checkCadence(trace: Trace) {
   }
 }
 
+export function musicFrameTime(trace: Trace, frame: number) {
+  let offset = 0;
+  for (const { part, msg, t_ns } of trace) {
+    if (part !== "codec" || !msg.I2sOut) continue;
+    offset += msg.I2sOut.pcm.length / 4;
+    if (frame < offset) {
+      const bufferEndMs = t_ns / 1e6;
+      return { bufferEndMs, startMs: bufferEndMs - ((offset - frame) * 1000) / 44100 };
+    }
+  }
+  assert.fail("missing I²S frame " + frame);
+}
+
 export function musicBursts(trace: Trace, wav: Buffer, pcm: Buffer, expectedMono = speakerSample) {
   checkCodecFormats(trace, 44100);
   checkCadence(trace);
