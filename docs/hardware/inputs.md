@@ -30,26 +30,55 @@ Sheet `PWR` connects FPC2 pins 1–4 to INT, reset, SDA and SCL on GPIO8–11.
 The [CST816 part](../../parts/cst816/src/lib.rs) uses active-low reset.
 It returns `0xB5` at `0xA7`. GUITION’s board test and factory V1.0
 [accepted four simulated IDs](../experiments/touch.md#evidence). The [register
-description, pp. 1–2](https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf)
+description, pp. 1–2][en]
 names ChipID without specifying its value. GUITION’s archived
 `esp_lcd_touch_cst816s.c` reads the count from `0x02` followed by X and Y,
 each with four high bits then eight low bits.
 A read from zero returns the 15-byte report
 used by the factory firmware. Continued reads share one sample.
 
-The part samples one contact every 10 ms of virtual time and pulses INT low
-for 1 ms when the sample changes. [Short taps](../experiments/touch.md#short-taps) can
-fall between scans or between guest reads. Release
-reports zero contacts. Reset clears the reported sample and suppresses reads.
-Gesture, pressure and additional contact fields stay at zero. Unsupported
-register operations increment `unsupported` and return a NACK.
+Release reports zero contacts. Gesture, pressure and additional contact
+fields stay at zero. [Short taps](../experiments/touch.md#short-taps) can
+fall between scans or between guest reads.
+
+### Normal scanning
 
 The booklet (p. 4) names CST816. The [GUITION example](../experiments/guition.md#display-and-touch)
-uses a CST816S driver. The [English register description](https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf)
-and [2019 SDK description](https://cdn.static.spotpear.com/uploads/picture/learn/common-lcd/lcd/1.28inch-round-lcd/CST816S%20Register%20Description-20190912.pdf)
-both describe pulse width and normal scanning at 0xED and 0xEE (p. 3).
-The SDK also lists sleep control at 0xE5. The virtual part rejects
-configuration writes. Neither [guest trace](../experiments/touch.md#evidence)
-establishes the fitted firmware's supported registers or IRQ policy.
+uses a CST816S driver. Compare the [English register description][en]
+(pp. 3–5) and [2019 SDK description][sdk] (pp. 3, 5). Neither identifies
+the fitted firmware. These are the [tested settings](../experiments/touch.md#configuration-probe)
+of the virtual part.
 
+| Register | Accepted values | Reset |
+| --- | --- | --- |
+| 0xED IrqPluseWidth | 1–200 in units of 0.1 ms low | 10 (1 ms) |
+| 0xEE NorScanPer | 1–30 in units of 10 ms | 1 (10 ms) |
+| 0xFA IrqCtl | Bit 5 EnChange, bit 6 EnTouch, either, both or neither | 0x20 (model choice) |
+
+The part accepts consecutive timing bytes as in the [CST816S V1.4
+transaction diagrams][sheet] (PDF p. 6). Reset holds the device off the
+bus, clears the report and restores defaults. Unsupported operations
+increment `unsupported` and return a NACK. Invalid settings leave the
+configuration unchanged. Physical ACK and reset behaviour need checking.
+
+The model scans at the first poll in each virtual period, using a grid
+anchored at time zero. A period write selects the new grid. EnChange
+includes movement and release. The SDK describes EnTouch as periodic
+during contact. We use one opportunity per scan and combine both sources
+into one pulse. Masking IRQs leaves reports current. While a requested
+pulse is low, changes still update the report but can go unannounced,
+including release. This avoids queuing stale edges under [esp-emu's
+waveform rules][pulse]. A GPIO9 reset cannot cancel a submitted pulse.
+The phase, cadence and overlap policy are assumptions.
+
+The model stays in normal mode. V1.4 §§4.1–4.4 distinguish automatic
+standby from commanded sleep. The SDK adds 0xE5 = 0x03 for sleep and
+0xEB for long press timing (pp. 2–3). Leave these, 0xF9/FE automatic
+sleep, 0xEC MotionMask, gesture IRQs and the IRQ pin test unsupported
+pending [variant and timing checks](../measurements.md).
+
+[en]: https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf
+[sdk]: https://cdn.static.spotpear.com/uploads/picture/learn/common-lcd/lcd/1.28inch-round-lcd/CST816S%20Register%20Description-20190912.pdf
+[sheet]: https://files.waveshare.com/wiki/common/CST816S_Datasheet_EN.pdf
+[pulse]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1447-L1460
 [alps]: https://tech.alpsalpine.com/e/products/detail/SSCM110100/
