@@ -163,6 +163,25 @@ fn sdk_full_frame_and_pwm_dispatch() {
 }
 
 #[test]
+fn three_wire_display_off_requires_a_write_only_transfer() {
+    let mut p = panel();
+    for rx_len in [1, 0] {
+        p.on_bus(&BusRequest {
+            op: Some(bus_request::Op::Spi(SpiTransfer {
+                three_wire: true,
+                tx_lines: 1,
+                tx: vec![2, 0, 0x28, 0],
+                rx_len,
+                ..Default::default()
+            })),
+            ..Default::default()
+        });
+        assert_eq!(p.lit(), rx_len != 0);
+        assert_eq!(p.unsupported, 1);
+    }
+}
+
+#[test]
 fn full_duplex_mosi_still_writes_with_undriven_miso() {
     let mut p = panel();
     assert!(p.lit());
