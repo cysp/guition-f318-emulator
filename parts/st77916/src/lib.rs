@@ -113,7 +113,8 @@ impl Panel {
     fn transfer(&mut self, s: &SpiTransfer) -> Option<Transfer> {
         use Transfer::*;
         let mut phase = std::mem::take(&mut self.transfer);
-        if self.held || s.lsb_first || s.dummy_cycles != 0 || s.three_wire {
+        // Three-wire mode shares D for replies. A one-line write still uses D.
+        if self.held || s.lsb_first || s.dummy_cycles != 0 || (s.three_wire && s.rx_len != 0) {
             return None;
         }
 

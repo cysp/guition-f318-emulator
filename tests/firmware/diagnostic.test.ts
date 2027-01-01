@@ -49,16 +49,12 @@ const plan = [
   delay(100),
 ];
 
-function spiRouting(t: TestContext, stdout: string, trace: Trace) {
-  const pins = stdout.match(/^SPI pins .+$/gm) ?? [];
-  assert.equal(pins.length, 2);
-  for (const row of pins) {
-    t.diagnostic(row);
-    // S31 matrix function 1, then output selectors for CK, CS, D, Q, WP and HOLD.
-    assert.match(row, / 12:1\/53 13:1\/62 14:1\/55 15:1\/54 16:1\/57 17:1\/56$/);
-  }
-  assert.match(pins[1] ?? "", /^SPI pins 11:1\/68 /);
+function checkPins(t: TestContext, row: string, clockAndCS: string) {
+  t.diagnostic(row);
+  assert(row.endsWith(" " + clockAndCS + " 14:1/55 15:1/54 16:1/57 17:1/56"), row);
+}
 
+function checkRegistration(trace: Trace) {
   const registration = trace.find((e) => e.part === "display" && e.msg.Register);
   assert.partialDeepStrictEqual(registration?.msg.Register?.claims, [
     {
@@ -67,6 +63,14 @@ function spiRouting(t: TestContext, stdout: string, trace: Trace) {
       },
     },
   ]);
+}
+
+function spiRouting(t: TestContext, stdout: string, trace: Trace, clockAndCS: string) {
+  const pins = stdout.match(/^SPI pins .+$/gm) ?? [];
+  assert.equal(pins.length, 2);
+  for (const row of pins) checkPins(t, row, clockAndCS);
+  assert.match(pins[1] ?? "", /^SPI pins 11:1\/68 /);
+  checkRegistration(trace);
 
   // GPIO11 can also select SPI2 D until touch takes it for SCL.
   const firstRead = trace.findIndex((e) => e.part === "touch" && e.msg.BusRequest?.op.I2c);
@@ -90,6 +94,14 @@ function spiLines(t: TestContext, trace: Trace, phase: "before" | "after") {
   assert.deepEqual(widths, new Set([1, 4]));
 }
 
+function pixelWrite(x: number, y: number, high: number, low: number) {
+  return [
+    [0x2a, x >> 8, x & 255, x >> 8, x & 255],
+    [0x2b, y >> 8, y & 255, y >> 8, y & 255],
+    [0x2c, high, low],
+  ];
+}
+
 function traceCheck(lines: Trace) {
   for (const pin of [9, 18]) {
     assert.deepEqual(
@@ -110,19 +122,8 @@ function traceCheck(lines: Trace) {
     [2, 3].map((pin) => ({ first_level: false, pin, widths_ns: [75000000] })),
   );
 
-  const samples: string[] = [];
-  for (const { write, read } of i2c(lines, "touch", 0, 0x15)) {
-    const id = samples.length === 0;
-    assert.deepEqual(write, id ? [167] : [2]);
-    assert.equal(read.length, id ? 1 : 5);
-    const sample = read.join(",");
-    if (samples.at(-1) !== sample) samples.push(sample);
-  }
-  assert.deepEqual(samples, ["181", "1,1,5,0,151", "1,0,152,1,11", "0,0,0,0,0"]);
+  checkTouch(lines, ["181", "1,1,5,0,151", "1,0,152,1,11", "0,0,0,0,0"]);
 
-  const writes = lines
-    .filter((e) => e.part === "display" && e.msg.BusRequest)
-    .map((e) => e.msg.BusRequest?.op.Spi);
   const ops = [
     [17, 0],
     [58, 85],
@@ -143,17 +144,33 @@ function traceCheck(lines: Trace) {
     ] as const
   ).entries()) {
     if (i === 2) ops.push([53, 0]);
-    ops.push(
-      [42, x >> 8, x & 255, x >> 8, x & 255],
-      [43, y >> 8, y & 255, y >> 8, y & 255],
-      [44, h, l],
-    );
+    ops.push(...pixelWrite(x, y, h, l));
   }
 
+  checkWrites(lines, ops, false);
+}
+
+function checkTouch(lines: Trace, expected: string[]) {
+  const samples: string[] = [];
+  for (const { write, read } of i2c(lines, "touch", 0, 0x15)) {
+    const id = samples.length === 0;
+    assert.deepEqual(write, id ? [167] : [2]);
+    assert.equal(read.length, id ? 1 : 5);
+    const sample = read.join(",");
+    if (samples.at(-1) !== sample) samples.push(sample);
+  }
+  assert.deepEqual(samples, expected);
+}
+
+function checkWrites(lines: Trace, ops: number[][], threeWire: boolean) {
+  const writes = lines
+    .filter((e) => e.part === "display" && e.msg.BusRequest)
+    .map((e) => e.msg.BusRequest?.op.Spi);
   assert.equal(writes.length, ops.length);
   for (const [i, [reg, ...bytes]] of ops.entries()) {
     const s = writes[i];
     assert(s);
+    assert.equal(s.three_wire, threeWire && reg !== 44);
     assert.deepEqual(s.cmd, { bits: 8, lines: 1, data: [reg === 44 ? 50 : 2] });
     assert.deepEqual(s.addr, { bits: 24, lines: 1, data: [0, reg, 0] });
     assert.deepEqual(
@@ -196,7 +213,7 @@ void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) 
   for (const name of frameNames) assert(pixels(name).equals(image(name)), name);
   traceCheck(trace);
   haptic(stdout, trace);
-  spiRouting(t, stdout, trace);
+  spiRouting(t, stdout, trace, "12:1/53 13:1/62");
 
   // An extra write can leave the visible pixels unchanged.
   const extra = trace.find((e) => e.msg.BusRequest?.op.Spi);
@@ -386,6 +403,69 @@ function halLines(s: string) {
   for (const line of lines) assert.match(line, /^D13 [^\r\n]+\r?\n$/);
   return lines.map((line) => line.trimEnd());
 }
+
+const panel = ".local/panel.bin";
+const initialPair = [wait("D13 PANEL", "2s"), snap("zero")];
+
+const initialWrites = [
+  [0x11, 0],
+  [0x3a, 0x55],
+  [0x21, 0],
+  [0x29, 0],
+  [0x2a, 0, 179, 0, 180],
+  [0x2b, 0, 180, 0, 180],
+  [0x2c, 0xf8, 0, 7, 0xe0],
+];
+
+void test("esp-hal panel draws the pair before touch setup", (t) => {
+  const { stdout, trace, pixels } = run(t, panel, initialPair, { console: "uart0" });
+
+  checkPins(t, stdout.match(/^SPI pins .+$/m)?.[0] ?? "", "12:0/0 13:1/256");
+  checkRegistration(trace);
+  checkWrites(trace, initialWrites, true);
+  assert(pixels("zero").equals(image("zero")), "red and green pair");
+});
+
+void test("esp-hal panel follows polled touch and answers UART after release", (t) => {
+  const events = ["D13 TOUCH 1 261 151", "D13 TOUCH 1 152 267", "D13 TOUCH 0 0 0"] as const;
+  const { stdout, trace, pixels } = run(
+    t,
+    panel,
+    [
+      ...initialPair,
+      wait("D13 ID 181"),
+      delay(20),
+      cmd("part touch input down:261,151"),
+      wait(events[0]),
+      snap("down"),
+      cmd("part touch input move:152,267"),
+      wait(events[1]),
+      snap("moved"),
+      cmd("part touch input up"),
+      wait(events[2]),
+      snap("up"),
+      serial("Z"),
+      wait("D13 RX 5a"),
+      delay(20),
+    ],
+    { console: "uart0" },
+  );
+
+  assert.deepEqual(halLines(stdout), ["D13 PANEL", "D13 ID 181", ...events, "D13 RX 5a"]);
+  for (const name of ["zero", "down", "moved", "up"] as const)
+    assert(pixels(name).equals(image(name)), name);
+  spiRouting(t, stdout, trace, "12:0/0 13:1/256");
+  checkTouch(trace, ["181", "0,0,0,0,0", "1,1,5,0,151", "1,0,152,1,11", "0,0,0,0,0"]);
+
+  const ops = [...initialWrites];
+  for (const [x, y] of [
+    [261, 151],
+    [152, 267],
+  ] as const) {
+    for (const byte of [255, 0]) ops.push(...pixelWrite(x, y, byte, byte));
+  }
+  checkWrites(trace, ops, true);
+});
 
 const ready = ["D13 HAL READY V1", "D13 RX 51"];
 

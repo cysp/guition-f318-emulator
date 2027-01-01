@@ -90,7 +90,10 @@ physical F318 yet.
   simulates the divider output. Its position does not indicate battery charge.
 - esp-emu 1.7.0 lacks the RMT DMA support the factory firmware uses for
   the LED ring. [Rust GPIO interrupts](docs/verification.md#rust-interrupt-control)
-  and [SPI pin reporting](docs/display.md#interpreting-part-state) also have known issues.
+  and [SPI pin reporting](docs/display.md#spi-routing) also have known issues.
+- The [Rust display and touch guest](docs/verification.md#rust-display-and-touch)
+  drives chip select as a GPIO. With [esp-hal 1.3.0 controller CS](docs/display.md#rust-chip-select-and-data-direction),
+  the emulator delivered no SPI writes to the panel.
 
 ## Development
 

@@ -28,7 +28,7 @@ chmod +x .local/espflash
 
 ./rust.sh bash -c 'cd firmware/esp-hal && cargo build --locked --release --target-dir target'
 
-for mode in poll isr; do
+for mode in poll isr panel; do
   .local/espflash save-image --chip esp32s31 --merge --skip-padding -s 16mb \
     "firmware/esp-hal/target/$target/release/$mode" ".local/$mode.bin"
 done

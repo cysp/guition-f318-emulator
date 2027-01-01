@@ -344,6 +344,33 @@ and probe CLK, CMD and D0–D3 during a read before claiming physical support.
 [sd-pads]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/soc/sdmmc_pins.h#L9-L23
 [ctype]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/sdmmc_struct.h#L245-L265
 
+## Rust display and touch
+
+After rebuilding the board and guests, run both checks with
+`node --test --test-name-pattern 'esp-hal panel' tests/firmware/diagnostic.test.ts`.
+The [blocking guest](../firmware/esp-hal/src/bin/panel.rs) uses GPIO13
+for [chip select](display.md#rust-chip-select-and-data-direction) and
+polls I²C0 on GPIO10/11 independently of the interrupt probe.
+
+1. Check the guest's pin readback, display registration, seven SPI writes
+   and [red and green pair](display.md#independent-checks) at `D13 PANEL`
+   without waiting for touch. Substituting `(0x02, DataMode::SingleTwoDataLines)`
+   for `(0x32, DataMode::Quad)` preserved the pixels but failed the opcode check.
+2. Expect ID 181 at 7-bit address 0x15, a white marker at (261, 151),
+   then (152, 267), then only the original pair. After release send Z
+   and expect `D13 RX 5a`. The test compares the raw touch reports,
+   all 19 SPI writes and the complete RGBA images. Rust reported D0
+   on GPIO14 at both widths before and after I²C setup.
+
+For each control change one pin in `dist/board/board.json`, repeat the
+checks, then run `npm run build` and repeat with the original pins.
+Both checks passed after each restoration on Apple Silicon.
+
+| Change under `parts` | Observed with esp-emu 1.7.0 |
+| --- | --- |
+| `display.pins.CS` 13 → 26 | No display requests or initial pair. Touch and the UART challenge still worked. |
+| `touch.pins.SDA` 10 → 26 | The initial pair passed. The ID read failed with an address NACK and no request reached the touch part. |
+
 ## Rust interrupt control
 
 Run `FIRMWARE=.local/poll.bin node dist/host/main.ts --headless`. After
@@ -473,6 +500,25 @@ The 27-minute digest came from a visually checked sequence with turns
 400 ms apart. The menu digest covers three icon rectangles from a separate
 successful swipe. Preserve the original captures. For new references,
 record the firmware identity, inputs and independent observations.
+
+### Factory PSRAM
+
+The [S31 default][psram] explains the 16 MB reported in the original
+[boot log](evidence/boot-excerpt.txt). To test the alternatives in the
+[board sources](hardware.md#reconciling-the-sources), use a fresh copy
+of the same V1.0 image and the blank read-only card in slot 0 for each
+[native run](#native-control). Vary only `--psram-size` in the order
+`16M`, `8M`, `32M`, `16M`. Capture the clock 1,300 virtual ms after
+`BOOT_FINISHED`, send `part dial input b` and capture the timer 500 ms later.
+
+On Apple Silicon with esp-emu 1.7.0, all four boots reported the requested
+size and `SPI SRAM memory test OK`. The [reference regions](../tests/firmware/references.ts)
+matched `clock.png` and `start.png` (25 minutes) byte for byte each time.
+The guest reported `Psram cache size` of 716 KB at 8 MiB and 3072 KB at
+16 and 32 MiB. This short path cannot establish the installed capacity
+or the memory needed for sustained media playback.
+
+[psram]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/CLI.md#psram-size
 
 ### Factory music playback
 

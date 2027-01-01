@@ -20,7 +20,7 @@ The original investigation compared GUITION’s [peripherals][early] and
 
 | Component | Published sources | Emulator behaviour and open questions |
 | --- | --- | --- |
-| Memory | The [red model listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM. Sheet `S31` names NRV32. [Espressif][soc] lists 16 MB PSRAM for NRV16 and 32 MB for NRV32. | Factory V1.0 tested 16 MiB of PSRAM in esp-emu. Confirm the capacity on the delivered board. |
+| Memory | The [red model listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM. Sheet `S31` names NRV32. [Espressif][soc] lists 16 MB PSRAM for NRV16 and 32 MB for NRV32. | Factory V1.0 passed the [clock and timer checks](verification.md#factory-psram) with 8, 16 and 32 MiB of emulated PSRAM. The default is 16 MiB. Confirm capacity on the delivered board. |
 | Display | [GUITION][gy] specifies a 45.68 mm active diameter. [BSP release 0.3.0][changes] pairs a QSPI display with CST816S touch. | The factory firmware uses a 360 × 360 window and the tearing effect (TE) signal on GPIO19. See the [display profile](display.md). |
 | I²C | The BSP assigns touch to bus 0 and audio to bus 1. The ZIP demo swaps controller numbers on the same pins. The touch configuration lists 0x2A. | Factory scans found 7-bit addresses 0x15 and 0x5A on bus 0 and 0x10 on bus 1. The virtual parts bind to SDA and SCL pins so the guest can choose its controllers. |
 | SDMMC | The [BSP][devices] selects slot 1 but lists CLK on GPIO24, CMD on GPIO25 and D0–D3 on GPIO20–23. These match the ZIP demo’s `pinconfig.h` and [ESP-IDF slot 0][sd-pins]. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The [diagnostic](verification.md#sdmmc) checks slot 0 with the controller in four-bit mode. |
@@ -65,10 +65,14 @@ contact bounce or minimum physical pulse width.
 
 ## Touch
 
-The [CST816 part](../parts/cst816/src/lib.rs) uses SDA on GPIO10, SCL on
-GPIO11, INT on GPIO8 and active-low reset on GPIO9. Read register `0xA7`
-for ID `0xB5`. A read from `0x02` returns the contact count followed by
-big-endian X and Y coordinates. A read from zero returns the 15-byte report
+Sheet `PWR` connects FPC2 pins 1–4 to INT, reset, SDA and SCL on GPIO8–11.
+The [CST816 part](../parts/cst816/src/lib.rs) uses active-low reset.
+It returns `0xB5` at `0xA7`. This is a simulated ID. The [register
+description, pp. 1–2](https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf)
+names ChipID without specifying its value. GUITION’s archived
+`esp_lcd_touch_cst816s.c` reads the count from `0x02` followed by X and Y,
+each with four high bits then eight low bits.
+A read from zero returns the 15-byte report
 used by the factory firmware. Continued reads share one sample.
 
 The part samples one contact every 10 ms of virtual time and pulses INT low
