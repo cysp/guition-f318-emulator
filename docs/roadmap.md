@@ -4,28 +4,22 @@
 
 ### Priority order
 
-1. **Run GUITION’s [board test][board-test] unchanged.** Record the first
-   build, startup or peripheral failure with the published F318 settings.
-   Compare generated settings and bus traffic with the [source discrepancies](hardware.md#reconciling-the-sources).
-   Check touch address representation, SD slot, audio data direction
-   and ADC attenuation separately. Change one setting per comparison in
-   a disposable build. Keep the original as the control and the board fixed.
-2. **Check flash isolation across resets.** Run ESP-IDF’s [NVS blob example][nvs]
+1. **Check flash isolation across resets.** Run ESP-IDF’s [NVS blob example][nvs]
    in two [sessions](architecture.md#session-lifetime). It appends an array
    entry on boot. Look for one entry initially, two after chip reset and
    one after restart. Verify the other session and original image are
    unchanged. The existing ring counters only establish peripheral lifetime.
-3. **Test card replacement and recovery.** Extend the [slot 0 read](verification.md#sdmmc)
+2. **Test card replacement and recovery.** Extend the [slot 0 read](verification.md#sdmmc)
    to run again on command. [Eject][sd] the card, check for an error and
    a serial reply, then insert a different read-only image. Reinitialise
    and require the second image’s CRC at the same sectors. This detects
    stale reads that a reboot with the same card would hide.
-4. **Check light sleep and wake.** Start with the [ESP-IDF example][sleep]
+3. **Check light sleep and wake.** Start with the [ESP-IDF example][sleep]
    and a timer. Add GPIO2 low as a wake source, compare dial B with dial A
    and require the wake cause, release and a subsequent UART0 response.
    [S31 wake support][wake] varies by source. Compare virtual sleep
    durations and leave current measurements for hardware.
-5. **Check factory media playback at different memory sizes.** Repeat the
+4. **Check factory media playback at different memory sizes.** Repeat the
    [factory playback](verification.md#factory-music-playback) at the
    [three PSRAM sizes](verification.md#factory-psram) through track end,
    replay and return to the menu. Check sample continuity, allocation
@@ -36,6 +30,11 @@
 **Retest [Rust controller chip select](display.md#rust-chip-select-and-data-direction)
 when esp-hal or esp-emu changes.** Compare the stock controller CS0
 configuration with GPIO-driven CS. Require the same transfers and pixels.
+
+**Retest [GUITION recording](guition.md#recording) when the codec
+configuration changes.** Verify slot packing and the selected microphone
+with distinct tones before extending the 16-bit stereo model. Require
+five seconds of the expected input and a matching replay.
 
 **Retest Rust GPIO dispatch when upstream changes.** Check the
 [S31 interrupt matrix](verification.md#rust-interrupt-control) with
@@ -51,7 +50,6 @@ Before adding viewer controls, define how to pause command submission,
 handle outstanding input and recover control after a halt. A timed-out
 turn can still reach the guest on resume.
 
-[board-test]: https://github.com/Guition-JC/Guition/tree/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test
 [nvs]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/examples/storage/nvs/nvs_rw_blob/main/nvs_blob_example_main.c#L83-L130
 [sd]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [sleep]: https://github.com/espressif/esp-idf/tree/fff9895c82d744c7237be8847347bdd1b07c6643/examples/system/light_sleep
@@ -65,7 +63,9 @@ and the board, state the tolerances and keep physical measurements separate
 from the [emulator captures](evidence/README.md).
 
 - **Display** — check [SPI2 D on GPIO11 and GPIO14](display.md#spi-routing)
-  before and after touch bus setup with a hardware-safe guest. Probe
+  before and after touch bus setup with a hardware-safe guest. Compare
+  [D3 on GPIO17 with touch reset on GPIO9](guition.md#display-and-touch)
+  during quad writes, before and after configuring reset. Probe
   GPIO13 and SCK with controller CS0 alone and with all CS outputs
   enabled internally, routing only CS0 to a pad. Compare the waveforms
   with GPIO-driven CS and verify whether the panel updates. Use an
@@ -91,7 +91,9 @@ from the [emulator captures](evidence/README.md).
 - **Audio** — check [GPIO45, GPIO47, R22 and LRCK continuity](hardware.md#audio-wiring)
   before driving I²S. Measure clocks and data directions. Stimulate each
   microphone opening separately to check channel mapping, polarity and
-  analogue gain steps. Replay the [factory WAV test](verification.md#factory-music-playback)
+  analogue gain steps. Check BCLK, WS and the active recording slots
+  against the [GUITION format request](guition.md#recording).
+  Replay the [factory WAV test](verification.md#factory-music-playback)
   at volume 70. Check GPIO49 shutdown at U11 CTRL, verify CN3 switching
   and compare the two headphone channels with the speaker mix. Measure
   attenuation and cancellation before drawing conclusions about loudness.

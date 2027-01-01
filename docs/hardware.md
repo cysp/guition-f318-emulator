@@ -17,12 +17,14 @@ The original investigation compared GUITION’s [peripherals][early] and
 [devices][early-dev] at `d23715b`. The table uses the [pin map][pins] and
 [device configuration][devices] from the board support package (BSP) at
 `df479fe`. GUITION marks this configuration as unverified on hardware.
+The [unchanged GUITION board test](guition.md) exercises the generated
+settings in the emulator.
 
 | Component | Published sources | Emulator behaviour and open questions |
 | --- | --- | --- |
 | Memory | The [red model listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM. Sheet `S31` names NRV32. [Espressif][soc] lists 16 MB PSRAM for NRV16 and 32 MB for NRV32. | Factory V1.0 passed the [clock and timer checks](verification.md#factory-psram) with 8, 16 and 32 MiB of emulated PSRAM. The default is 16 MiB. Confirm capacity on the delivered board. |
 | Display | [GUITION][gy] specifies a 45.68 mm active diameter. [BSP release 0.3.0][changes] pairs a QSPI display with CST816S touch. | The factory firmware uses a 360 × 360 window and the tearing effect (TE) signal on GPIO19. See the [display profile](display.md). |
-| I²C | The BSP assigns touch to bus 0 and audio to bus 1. The ZIP demo swaps controller numbers on the same pins. The touch configuration lists 0x2A. | Factory scans found 7-bit addresses 0x15 and 0x5A on bus 0 and 0x10 on bus 1. The virtual parts bind to SDA and SCL pins so the guest can choose its controllers. |
+| I²C | The BSP assigns touch to bus 0 and audio to bus 1. The ZIP demo swaps controller numbers on the same pins. Board Manager converts the touch address [0x2A to 0x15](guition.md#display-and-touch). | Factory scans found 7-bit addresses 0x15 and 0x5A on bus 0 and 0x10 on bus 1. The virtual parts bind to SDA and SCL pins so the guest can choose its controllers. |
 | SDMMC | The [BSP][devices] selects slot 1 but lists CLK on GPIO24, CMD on GPIO25 and D0–D3 on GPIO20–23. These match the ZIP demo’s `pinconfig.h` and [ESP-IDF slot 0][sd-pins]. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The [diagnostic](verification.md#sdmmc) checks slot 0 with the controller in four-bit mode. |
 | LEDs | Sheets `S31`, `P_CONN` and `P_RGB` tie GPIO61 to BOOT and twelve WS2812E-1313 LEDs (LED13 then LED2–LED12). The [BSP][devices] specifies GRB order and 10 MHz RMT without DMA. | The [ring diagnostic](verification.md#ws2812-ring) latches all twelve colours. Factory V1.0 requests RMT DMA, which esp-emu 1.7.0 does not implement. |
 
