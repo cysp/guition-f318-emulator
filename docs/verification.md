@@ -405,6 +405,38 @@ physical hardware.
 
 [pcm]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/PART_ABI.md#L478-L511
 
+#### ADC output polarity
+
+V1.0 wrote 0x04 then 0x0A to [0x25](hardware.md#microphones), leaving
+both inversion bits clear. To exercise them, use a temporary variant
+of `duplex` in the [audio diagnostic](../firmware/diagnostic/main/audio.c).
+Immediately after enabling RX, loop over the settings below. For each,
+call `put(codec, 0x25, setting)`, then `read_settled` into 256 stereo
+`int16_t` frames. Print the first 16 pairs and the full 1,024-byte
+`esp_rom_crc32_le` with seed zero. Rebuild and repeat [A](#es8389)
+with **both** tones at 1 kHz and channel copy off during the loop.
+Add `--cosim-log trace.jsonl --cosim-log-filter BusRequest,BusReply,I2sFormat,I2sIn`
+to compare signed little-endian pairs against the latest acknowledged
+write. Restore and rebuild the stock guest afterwards.
+
+| 0x25 | First guest pair | CRC32 |
+| --- | --- | --- |
+| 0x0A | +10000, +10000 | 9fc45841 |
+| 0x4A | −10000, +10000 | e3ba0a19 |
+| 0x6A | −10000, −10000 | 3924b63a |
+| 0x2A | +10000, −10000 | 455ae462 |
+| 0x0A | +10000, +10000 | 9fc45841 |
+
+On esp-emu 1.7.0 each pair repeated eight times then reversed sign
+for eight frames. All five CRCs matched 16 repeats of that cycle.
+From the RX format until the first copy command, all 10,017 `I2sIn`
+frames matched the continuous tone phase and acknowledged writes,
+including the initial 800-frame lead. Both A and Q answered.
+The [part test](../parts/init_stub/src/lib.rs) checks absolute signs
+at half-cycle intervals because shifting by eight frames can hide a
+double inversion. Swapping the bits failed that test at 0x4A and
+exchanged the two single-channel CRCs. Restoring them passed both checks.
+
 #### Packed 24-bit stereo
 
 The same five configurations run in each direction. Use separate boots

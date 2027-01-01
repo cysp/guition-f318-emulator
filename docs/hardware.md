@@ -288,6 +288,10 @@ isolation. Registers 0x20 and 0x40 select the ADC and DAC formats and
 mute channels independently. The ZIP driver’s `es8389_set_mute` writes
 0x20, so it affects capture. Digital volume steps are 0.5 dB with unity
 at 0xBF. Register 0x23 can copy one ADC channel to the other.
+Register 0x25 resets to 0x06. Bits 6 and 5 [invert the audio samples](verification.md#adc-output-polarity)
+of ADC1 and ADC2 respectively (p. 23). The model applies inversion to
+each output after channel selection and before saturation. The order
+with respect to copy and clipping remains unverified on hardware.
 
 Both differential input selectors use code 1, as in the
 [Everest driver][mux] and the ZIP’s `es8389_reg.h`. V1.0 wrote 0x10
