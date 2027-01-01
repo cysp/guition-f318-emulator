@@ -40,7 +40,7 @@ In order after geometry, with independent controls available in parallel:
    controls before assigning semantics.
 5. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
    Sweep contact widths, spacing, reversals and overlaps in virtual time.
-   Compare GPIO edges and [decoder counts](hardware/inputs.md#comparing-the-decoders)
+   Compare GPIO edges and [decoder counts](experiments/input.md#comparing-the-decoders)
    separately from [interactive scheduling](architecture.md#timing-and-ownership).
 6. **Timing and visibility.** Compare TE modes and scanline settings,
    sleep delays, blanking and PWM handover. Log requested pulses,
@@ -52,6 +52,9 @@ In order after geometry, with independent controls available in parallel:
 1. **Reset and wake.** Capture the first state before [guest reinitialisation](hardware.md#reset-domains).
    Compare chip reset, software restart, timer and GPIO wake. Check
    wake mask, release and UART. Keep process restart as a separate control.
+   As soon as the isolated controls and wake probe are available, run
+   [combined interaction](#needs-prior-investigation) before continuing
+   down this list.
 2. **Routing.** Compare SPI, GPIO and I²C registration with [pad readback](verification.md#guest-pad-readback)
    and negative wiring controls. Localise missing edges or transactions
    before changing a part.

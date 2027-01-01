@@ -107,7 +107,8 @@ the observation that distinguishes a working path from a false positive.
 | Question | Experiment |
 | --- | --- |
 | Which signals reached the guest? | [ESP-IDF transcript and images](#esp-idf-observations), [pad readback](#guest-pad-readback) |
-| Did SPI deliver the intended pixels? | [Display transfers](experiments/display.md), [Rust display and GPIO](experiments/input.md) |
+| Did SPI deliver the intended pixels? | [Display transfers](experiments/display.md), [Rust display and GPIO](experiments/input.md#rust-display-and-touch) |
+| Which dial edges count? | [Decoder replay](experiments/input.md#comparing-the-decoders) |
 | Did touch miss the scan or the read? | [Touch timing](experiments/touch.md) |
 | What survived reset, sleep or card removal? | [Flash and SDMMC](experiments/storage.md), [sleep, ring, ADC and haptics](experiments/power-and-feedback.md) |
 | What crossed I²S? | [Codec probes](experiments/audio.md), [clocks and slots](experiments/audio-clocks.md) |

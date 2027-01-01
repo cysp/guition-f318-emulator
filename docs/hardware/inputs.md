@@ -4,7 +4,7 @@
 
 Sheet `CONN` identifies the [Alps SSCM110100][alps]. Each direction closes
 one independent contact. A quadrature sequence would produce different
-counts in GUITION’s decoders.
+counts in [GUITION’s decoders](../experiments/input.md#comparing-the-decoders).
 
 Trace SW2 through `EC1_A/B` and the R52/R53 pull-ups on `CONN` to
 GPIO3/2 on `PWR`. The second switch symbol (SW1 on `CONN`) uses different
@@ -17,30 +17,6 @@ These intervals are simulation defaults. If a pulse would start six or
 more periods in the future, the part drops it and increments `dropped`.
 The `sent` counter includes pulse requests made before a chip reset.
 It cannot tell you how many turns the guest registered.
-
-### Comparing the decoders
-
-The replay used Clang to compile the C decoders and supplied synthetic
-GPIO samples in place of hardware reads. The F118 and F318 archives contain
-identical `demo/components/knob/iot_knob.c` files with SHA-256 digest
-`ea55891282c10f4da491e19fd6504a8e2ed4e1660b8edc979ada61fb7f069d00`.
-The GUITION demos and [Espressif knob 1.1.0][kn] used one debounce tick.
-
-Both inputs started high, with direction reversal disabled. Each digit
-encodes one sample as `2A + B`. The last three columns show the change in count.
-
-| Stimulus | Samples | GUITION demos | [BSP test][kt] | Espressif knob |
-| --- | --- | ---: | ---: | ---: |
-| A pulse | 331111333 | −1 | −1 | 0 |
-| B pulse | 332222333 | +1 | +1 | 0 |
-| One low sample on A | 3331333 | −1 | 0 | 0 |
-| A still held | 3333111111 | 0 | 0 | 0 |
-| Quadrature control | 331111000022223333 | 0 | 0 | +2 |
-
-The [BSP test][kinit] samples every 3 ms and requires two low samples
-before release. The ZIP demos sample every 2 ms. A short pulse can therefore
-register in one decoder and disappear in another. The replay cannot establish
-contact bounce or minimum physical pulse width.
 
 Keep these contact stimuli separate from [viewer scheduling](../architecture.md#timing-and-ownership).
 Test both pins directly before interpreting a missed guest action.
@@ -77,6 +53,3 @@ configuration writes. Neither [guest trace](../experiments/touch.md#evidence)
 establishes the fitted firmware's supported registers or IRQ policy.
 
 [alps]: https://tech.alpsalpine.com/e/products/detail/SSCM110100/
-[kinit]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test/main/test_accessories.c#L240-L271
-[kn]: https://github.com/espressif/esp-iot-solution/blob/5f9cb98ae4d0e8153c4b4d1accf471214e5b6fe8/components/knob/iot_knob.c#L75-L206
-[kt]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test/main/test_accessories.c#L91-L115
