@@ -213,6 +213,12 @@ The [NS4150B][amp] (§9.5) shuts down with CTRL low. R32 pulls it low.
 The model assumes an empty jack and averages the signed DAC samples
 when GPIO49 is high. It omits amplifier gain and the output filters.
 
+The codec receives PCM over I²S. The guest handles file decoding and
+track selection. In the [factory WAV and MP3 runs](verification.md#factory-repeat-with-wav-and-mp3),
+stereo zeros reached the codec after the first track. A silent mono
+recording alone cannot distinguish that case from channel cancellation
+or amplifier shutdown.
+
 For each 22 µF / 33 Ω series output and an ideal resistive load R, the
 estimated gain is R/(R+33) and the corner frequency is
 1/(2π × 22 µF × (R+33)), with R in ohms. At 32 Ω the estimates are

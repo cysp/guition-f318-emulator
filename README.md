@@ -81,8 +81,10 @@ We’ve tested the 360 × 360 display, dial and single-touch gestures in
 emulation. We haven’t checked the wiring, colours or timing against a
 physical F318 yet.
 
-- The read-only microSD card is blank. Missing font and video messages
-  from the factory firmware are expected.
+- The supplied read-only microSD card is blank. Missing font and video
+  messages from the factory firmware are expected. With a populated
+  test card, [factory V1.0 played WAV and MP3 tracks](docs/verification.md#factory-repeat-with-wav-and-mp3)
+  when selected manually. We saw no automatic track change in those runs.
 - The [ES8389 diagnostic](docs/verification.md#es8389) uses two synthetic
   microphone inputs and records the mono speaker mix to WAV. The viewer
   has no live audio.

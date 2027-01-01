@@ -19,13 +19,16 @@ codec behaviour. Keep [DAC reference insertion](audio-clocks.md#what-the-guests-
 off. Establish which formats reach the guest intact before changing
 the model.
 
-Keep [factory WAV playback](verification.md#factory-player-controls) as
-an integration check. Revisit automatic track advance only if a failure
-points to a specific peripheral, such as a failed SD read or missing
-I²S frames. Changing to MP3 also changes the guest's decoding workload,
-so a different playlist outcome alone cannot identify a hardware fault.
-
 ### Revisit when prerequisites change
+
+**Keep factory playback as an integration check.** In the
+[WAV and MP3 comparison](verification.md#factory-repeat-with-wav-and-mp3),
+both tracks played on request. Neither playlist advanced automatically
+during the observation window. I²S kept its cadence through silence.
+Investigate a playback failure further if a peripheral shows a discrepancy,
+such as an SD read error, a gap in I²S frames or a mismatch between
+the stereo samples and the expected mono mix. Reproduce that discrepancy
+with a focused diagnostic before changing the board model.
 
 **Retest [Rust controller chip select](display.md#rust-chip-select-and-data-direction)
 when esp-hal or esp-emu changes.** Compare the stock controller CS0
@@ -89,9 +92,8 @@ from the [emulator captures](evidence/README.md).
   the actual waveform and verify a later SD read after reinitialisation.
 - **Input** — measure dial direction, contact closures per revolution,
   polarity, pulse width and bounce. Compare GPIO2 polling and interrupt
-  dispatch with ESP-IDF and
-  [esp-hal](verification.md#rust-interrupt-control), including a UART
-  response after the interrupt.
+  dispatch with ESP-IDF and [esp-hal](verification.md#rust-interrupt-control),
+  including a UART response after the interrupt.
 - **Touch** — identify the fitted controller and firmware revision.
   Record its 7-bit address and ChipID at 0xA7. Capture GPIO8 alongside
   SDA and SCL during press, move, hold and release. Measure polarity,
