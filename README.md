@@ -48,7 +48,7 @@ Press **Ctrl+C** in the terminal to stop.
 | Switch tabs | The first tab controls the device. **Pass control** cycles through the tabs in the order they connected. |
 
 **Reset chip** reboots the ESP32-S31 and keeps the virtual peripherals
-and [flash writes](docs/verification.md#flash-isolation).
+and [flash writes](docs/experiments/storage.md#flash-isolation).
 **Restart** discards those writes, resets the peripherals and boots the
 image loaded when the session started. Try **Restart** if the connection
 goes stale. Reload a disconnected tab.
@@ -83,24 +83,24 @@ emulation. We haven’t checked the wiring, colours or timing against a
 physical F318 yet.
 
 - The supplied read-only microSD card is blank and attached to
-  [SDMMC slot 0](docs/verification.md#sdmmc). A successful read in
+  [SDMMC slot 0](docs/experiments/storage.md#sdmmc). A successful read in
   emulation cannot confirm the physical pin routing.
-- The [ES8389 diagnostic](docs/verification.md#es8389) uses two synthetic
+- The [ES8389 diagnostic](docs/experiments/audio.md#es8389) uses two synthetic
   microphone inputs and records the mono speaker mix to WAV. The model
-  supports [16-, 24- and 32-bit stereo capture](docs/verification.md#capture-in-32-bit-slots)
-  with 16-bit synthetic signals. The [playback probe](docs/verification.md#playback-in-32-bit-slots)
+  supports [16-, 24- and 32-bit stereo capture](docs/experiments/audio.md#capture-in-32-bit-slots)
+  with 16-bit synthetic signals. The [playback probe](docs/experiments/audio.md#playback-in-32-bit-slots)
   checks the same widths against the 16-bit mono export.
   The viewer has no live audio.
-- The [haptic sequencer](docs/hardware.md#haptic-driver) supports
+- The [haptic sequencer](docs/hardware/feedback.md#haptic-driver) supports
   internal triggers and cancellation without physical vibration.
-  The [ADC source](docs/verification.md#adc)
+  The [ADC source](docs/experiments/power-and-feedback.md#adc)
   simulates the divider output. Its position does not indicate battery charge.
-- The [LED ring](docs/verification.md#ws2812-ring) receives all twelve
+- The [LED ring](docs/experiments/power-and-feedback.md#ws2812-ring) receives all twelve
   colours using non-DMA RMT. esp-emu 1.7.0 lacks RMT transmit DMA support.
-- [Rust GPIO interrupts](docs/verification.md#rust-interrupt-control)
-  and [SPI pin reporting](docs/display.md#spi-routing) also have known issues.
-- The [Rust display and touch guest](docs/verification.md#rust-display-and-touch)
-  drives chip select as a GPIO. With [esp-hal 1.3.0 controller CS](docs/display.md#rust-chip-select-and-data-direction),
+- [Rust GPIO interrupts](docs/experiments/input.md#rust-interrupt-control)
+  and [SPI pin reporting](docs/experiments/display.md#spi-routing) also have known issues.
+- The [Rust display and touch guest](docs/experiments/input.md#rust-display-and-touch)
+  drives chip select as a GPIO. With [esp-hal 1.3.0 controller CS](docs/experiments/display.md#rust-chip-select-and-data-direction),
   the emulator delivered no SPI writes to the panel.
 
 ## Development
@@ -108,6 +108,7 @@ physical F318 yet.
 - [Build the ESP-IDF and Rust examples, run tests or script the emulator](docs/verification.md)
 - [Debug a merged image with its matching ELF and GDB](docs/debugging.md)
 - [How the emulator works](docs/architecture.md)
-- [Board wiring](docs/hardware.md) and [display commands](docs/display.md)
+- [Board wiring](docs/hardware.md) and [display commands](docs/hardware/display.md)
 - [Factory screenshots and boot log](docs/evidence/README.md)
-- [Hardware fidelity roadmap and checks for the physical board](docs/roadmap.md)
+- [Reproduce hardware experiments](docs/verification.md#reproduce-a-result)
+- [Hardware backlog](docs/roadmap.md) and [physical measurement plan](docs/measurements.md)

@@ -7,7 +7,7 @@ at the simulated scan or later, when the guest reads the latest report.
 
 ## Evidence
 
-The [F318 drawing](hardware.md#touch) routes INT to GPIO8. GUITION’s
+The [F318 drawing](../hardware/inputs.md#touch) routes INT to GPIO8. GUITION’s
 [board configuration][board] leaves that pin unused. Its pinned
 [CST816S driver][driver] (1.1.1~1) matched the ZIP’s Arduino
 `esp_lcd_touch_cst816s.c` byte for byte. It logs the ID and returns
@@ -38,8 +38,8 @@ widths. Even the shortest pulse worked when the read came later.
 The trace timestamps show virtual bus activity. They cannot establish
 when an interrupt handler ran.
 Neither guest accessed 0xED, 0xEE or the IRQ controls at 0xFA.
-Keep the [model](../parts/cst816/src/lib.rs) unchanged pending
-[physical checks](roadmap.md#when-the-board-arrives).
+Keep the default timing of the [model](../../parts/cst816/src/lib.rs) unchanged pending
+[physical checks](../measurements.md).
 
 ## Short taps
 
@@ -69,7 +69,7 @@ and schedule. They give no minimum reliable tap duration on hardware.
 ## Reproduce
 
 1. Run `npm run build`. Use the [GUITION launcher and image](guition.md#reproduce)
-   and [factory V1.0](evidence/README.md#source-identity) in separate
+   and [factory V1.0](../evidence/README.md#source-identity) in separate
    fresh processes with UART0, the blank slot 0 card and disposable flash
    copies. Omit audio recording. Log `BusRequest,BusReply,PulseDrive`.
    Match touch requests and replies by correlation ID.
@@ -81,7 +81,7 @@ and schedule. They give no minimum reliable tap duration on hardware.
    Send `part touch input up`, delay 400 ms and capture. Compare
    bytes 0–4 (GUITION) or 2–6 (factory) with `01 00 7d 00 4b`,
    `01 00 8b 00 50` and five zeros. Check both pixels against the
-   initially black canvas. Compare the [timer regions](../tests/firmware/references.ts)
+   initially black canvas. Compare the [timer regions](../../tests/firmware/references.ts)
    with the historical `start` and `touch` images.
 4. For a short tap replace step 3 with consecutive controls
    `part touch input down:125,75 after 60` and `part touch input up after 65`.
@@ -93,10 +93,10 @@ and schedule. They give no minimum reliable tap duration on hardware.
    the pulse width in ns or replace the final `Some(play(...))` with
    `None` **after** updating `reported`. For the phase test set
    `self.next = ((now + 5_000_000) / 10_000_000 + 1) * 10_000_000 - 5_000_000;`.
-   The unchanged [factory timer test](../tests/firmware/factory.test.ts)
+   The unchanged [factory timer test](../../tests/firmware/factory.test.ts)
    passed, failed at the `touch` screenshot with pulses suppressed,
    then passed with the byte-identical restored Wasm.
-6. Check GPIO8 separately with [GDB](verification.md#guest-pad-readback)
+6. Check GPIO8 separately with [GDB](../verification.md#guest-pad-readback)
    after the first screenshot. Allow an extra 2200 ms at the end.
    Read `x/wx 0x20583114`. Both [ESP-IDF 6.1][idf] and the
    [factory revision][factory] put interrupt type in bits 9–7 and

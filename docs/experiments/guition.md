@@ -2,14 +2,14 @@
 
 The [published example][example] booted unchanged on Apple Silicon with
 esp-emu 1.7.0. Display and touch worked. The first failure was mounting
-the card on slot 0, the [F318 host’s explicit setting](../host/session.ts).
+the card on slot 0, the [F318 host’s explicit setting](../../host/session.ts).
 The speaker test reported completion even though no I²S frames reached
-the codec. Keep the [board wiring](hardware.md) and slot 0 until
+the codec. Keep the [board wiring](../hardware.md) and slot 0 until
 measurements resolve the discrepancies.
 
 ## Reproduce
 
-After [building the public guests](verification.md#full-public-verification),
+After [building the public guests](../verification.md#full-public-verification),
 run the following in Bash from the repository root with a fresh checkout
 of GUITION under the ignored `.local` directory.
 
@@ -102,7 +102,7 @@ and D3 to pin 13.
 
 ## SD card
 
-**SD card (Y=299).** Use the [test card](../tests/firmware/music.ts)
+**SD card (Y=299).** Use the [test card](../../tests/firmware/music.ts)
 to distinguish a real directory read from an empty result.
 
 ```sh
@@ -126,7 +126,7 @@ With [no slot argument][attachment], esp-emu followed the published
 guest and showed MUSIC. Omitting the slot can hide the discrepancy.
 Even successful mounts first logged a missing device handle before
 initialisation. The guest printed CLK=24, CMD=25, D0–D3=20–23 and width=4.
-Those settings alone cannot establish [which pads the driver selected](verification.md#can-the-same-pins-select-either-slot).
+Those settings alone cannot establish [which pads the driver selected](storage.md#can-the-same-pins-select-either-slot).
 
 ## Speaker
 
@@ -144,12 +144,12 @@ with `--i2s-instance 0 --i2s-wav raw.wav`.
   on each channel at 48 kHz. Restoring the original map lost delivery again.
 - All 152 two-byte codec writes and the GPIO49 low/high/low sequence
   matched between maps. Both DAC levels reached 0x9E during playback.
-  Applying [−16.5 dB](hardware.md#codec-controls) to each identical
+  Applying [−16.5 dB](../hardware/audio.md#codec-controls) to each identical
   channel and rounding matched every mono sample, including silence.
   The guest also logged a GPIO49 conflict and an RX disable error during
   the test. Neither prevented completion.
 
-This isolates virtual routing. Check [continuity and clocks](hardware.md#audio-wiring)
+This isolates virtual routing. Check [continuity and clocks](../hardware/audio.md#audio-wiring)
 before driving either pin arrangement on hardware.
 
 ## Recording
@@ -161,7 +161,7 @@ before reading samples. In a disposable copy of `main/test_audio.c`
 set `format.channel_mask = 15;` after `format.channel = 4;`. This let
 the test report completion. Restoring mask 1 restored the error.
 
-With the full mask and the 45/47 map, set the [1 and 2 kHz inputs](verification.md#es8389)
+With the full mask and the 45/47 map, set the [1 and 2 kHz inputs](audio.md#es8389)
 250 ms before the press and wait 11 seconds after release. Include
 `I2sIn` in the trace filter. The driver mapped four 16-bit channels
 to two 32-bit words at 16 kHz. The ES8389 ADC stayed at 16 bits
@@ -169,7 +169,7 @@ to two 32-bit words at 16 kHz. The ES8389 ADC stayed at 16 bits
 
 With the same modified image, the original codec sent no input at
 that width. All 255,600 mono output samples were zero. With
-[32-bit capture](verification.md#capture-in-32-bit-slots) the display
+[32-bit capture](audio.md#capture-in-32-bit-slots) the display
 again reported completion, but now 120,000 mono samples were nonzero.
 The unmodified example still failed at channel selection.
 
@@ -194,7 +194,7 @@ The generated ADC2 channel 1 configuration failed with
 `ESP_ERR_INVALID_ARG` during channel setup. Changing only
 `ADC_ATTEN_DB_12` to `ADC_ATTEN_DB_0` in `gen_board_periph_config.c`
 succeeded. Restoring 12 dB reproduced the failure. See the [divider
-diagnostic](verification.md#adc) for voltage checks.
+diagnostic](power-and-feedback.md#adc) for voltage checks.
 
 [hold]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/io_mux_reg.h#L192-L193
 [scripts]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#run-scripts

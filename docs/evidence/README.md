@@ -2,7 +2,7 @@
 
 These captures show the unmodified factory application running in emulation
 on Apple Silicon macOS. They predate the custom ST77916 model and serve as
-independent references for the [factory tests](../verification.md#factory-acceptance).
+independent references for the [factory tests](../experiments/factory.md#factory-acceptance).
 Keep the original PNGs unchanged. Physical validation is pending.
 
 ## Original run on 31 December 2026

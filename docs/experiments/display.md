@@ -1,57 +1,8 @@
-# ST77916 display profile
+# Display routing and pixel controls
 
-[GUITION’s board setup][guition] selects QSPI and supplies the panel
-commands. The [ST77916 driver][driver] and the [stock CO5300 model][stock]
-use compatible write headers. That let the [first experiment](evidence/README.md)
-produce a readable image. The [F318 model](../parts/st77916/src/lib.rs)
-adds the panel geometry, command handling and timing described below.
+## SPI routing
 
-## From transfer to preview
-
-1. **Decode the write.** The model accepts a four-byte header on one data
-   line or separate 8-bit command and 24-bit address phases. It accepts
-   single-line or quad data according to the opcode. For full-duplex
-   writes it reads MOSI and leaves MISO undriven. It accepts three-wire
-   writes without a reply because [one-line data still goes out on D][sio].
-2. **Update display memory.** CASET and RASET set inclusive windows in
-   360 × 390 RGB565 memory. RAMWR starts a write and RAMWRC continues it.
-   MADCTL supports MX, MY, MV and BGR. If a transfer ends halfway through
-   a pixel, the model keeps the first byte while chip select remains
-   asserted. An aborted write leaves completed pixels intact.
-3. **Determine visibility.** The preview goes blank when the panel sleeps,
-   the display turns off, reset goes low on GPIO18 or the backlight turns
-   off on GPIO7. Display memory survives all four events. Reset restores
-   command defaults. The backlight is either on or off. A nonzero PWM duty
-   cycle turns it on, as does a digital high when PWM is inactive.
-4. **Render rows 0–359.** INVON shows source colours and INVOFF complements
-   them. The row offset and colour polarity are provisional. The viewer
-   clips the square image to a circle.
-5. **Signal frame timing.** When awake with vertical tearing effect (TE)
-   signalling enabled, the model requests 1 ms high pulses on GPIO19 at
-   a nominal 60 Hz. Polling can introduce jitter. Disabling TE lets an
-   active pulse finish.
-
-The first render and changes in visibility return the entire square.
-Subsequent reads return the span from the first changed row to the last,
-then clear the pending rows. Each packet starts with four little-endian
-16-bit fields (first row, row count, width and height), followed by RGBA
-bytes. A full packet occupies 518,408 bytes. With no pending rows, the
-response is empty.
-
-## Interpreting part state
-
-Inspect the **Board** tab or send `part display state` in a
-[separate native session](verification.md#native-control).
-
-| Counter | What it counts |
-| --- | --- |
-| `unsupported` | Unsupported operations, including read opcodes, invalid widths, window overflow and a partial pixel when chip select is released. |
-| `vendor` | Writes to nonzero command banks selected by `0xF0`. The model records them without simulating analogue effects. |
-| `pad_mismatches` | Nonempty transfers whose [reported transmit pins][lines] differ from the board definition. A valid write still takes effect. |
-
-### SPI routing
-
-Keep D0 on GPIO14. The [vendor archive](hardware.md#reconciling-the-sources)
+Keep D0 on GPIO14. The [vendor archive](../hardware.md#reconciling-the-sources)
 shows two separate paths from U1 on sheet `S31` to FPC2 on sheet `PWR`
 (`6-Schematic diagram/JC3636F318_PWR.pdf`).
 
@@ -68,7 +19,7 @@ SPI by chip select][claim]. A single reported D0 cannot describe every
 pad selected for the signal.
 
 Run `npm run build`, `npm run guests` and `npm run diagnostic`. The
-[guest](../firmware/diagnostic/main/main.c) prints each GPIO as
+[guest](../../firmware/diagnostic/main/main.c) prints each GPIO as
 `pin:mux/output` before the initial writes and after touch bus setup.
 On Apple Silicon with esp-emu 1.7.0, GPIO14 read `1/55` both times
 ([matrix output SPI2 D][signals]). The SPI2 D input also read back as
@@ -106,9 +57,9 @@ Treat mismatches as diagnostic. Rejecting them would discard valid writes
 before touch setup. These observations establish neither physical pad
 levels nor how the emulator chooses among simultaneous routes.
 
-### Rust chip select and data direction
+## Rust chip select and data direction
 
-The [Rust guest](verification.md#rust-display-and-touch) drives GPIO13
+The [Rust guest](input.md#rust-display-and-touch) drives GPIO13
 as an [active-low GPIO][gpio-cs] around each blocking transfer. With
 esp-hal 1.3.0 and esp-emu 1.7.0 this separated two causes of a blank screen.
 
@@ -166,20 +117,9 @@ Switching just the parameter mode to `SingleTwoDataLines` restored the
 four frames. Accepting write-only transfers in the model produced the
 same result with `Single`. The guest uses the released HAL unchanged.
 
-[panel-config]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L37-L72
-[sitronix]: https://dl.espressif.com/AE/esp-iot-solution/ST77916_SPEC_V1.0.pdf
-[s31-sio]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/spi_reg.h#L345-L352
-[gpio-cs]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L578-L588
-[slot]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1913-L1918
-[sio]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1987-L1989
-[hal-misc]: https://github.com/esp-rs/esp-hal/blob/7d67ff719af9d2b1cc31131898a4b76b110c7107/esp-hal/src/spi/master/low_level/v3.rs#L70-L72
-[hal-sio]: https://github.com/esp-rs/esp-hal/blob/7d67ff719af9d2b1cc31131898a4b76b110c7107/esp-hal/src/spi/master/low_level/mod.rs#L874-L881
-[dis]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/spi_reg.h#L505-L556
-[select]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_gpspi/esp32s31/include/hal/spi_ll.h#L742-L753
-
 ## Independent checks
 
-The [two-pixel test](../parts/st77916/src/tests.rs) models a [driver call][draw]
+The [two-pixel test](../../parts/st77916/src/tests.rs) models a [driver call][draw]
 from (179, 180) to the exclusive end (181, 181). Each row below represents
 one chip-select interval. The RAMWR header travels on one line and the
 pixel data on four.
@@ -202,13 +142,18 @@ transfer of 7,200 bytes. In the emulated factory trace, a full frame of
 first byte of a pixel survives an odd-length chunk. These sizes describe
 emulator traffic. Physical bus timing remains unmeasured.
 
+[panel-config]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L37-L72
+[sitronix]: https://dl.espressif.com/AE/esp-iot-solution/ST77916_SPEC_V1.0.pdf
+[s31-sio]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/spi_reg.h#L345-L352
+[gpio-cs]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L578-L588
+[slot]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1913-L1918
+[hal-misc]: https://github.com/esp-rs/esp-hal/blob/7d67ff719af9d2b1cc31131898a4b76b110c7107/esp-hal/src/spi/master/low_level/v3.rs#L70-L72
+[hal-sio]: https://github.com/esp-rs/esp-hal/blob/7d67ff719af9d2b1cc31131898a4b76b110c7107/esp-hal/src/spi/master/low_level/mod.rs#L874-L881
+[dis]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/spi_reg.h#L505-L556
+[select]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_gpspi/esp32s31/include/hal/spi_ll.h#L742-L753
 [pins]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_peripherals.yaml#L48-L74
 [mux]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/io_mux_reg.h#L206-L207
 [signals]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/include/soc/gpio_sig_map.h#L119-L149
-[guition]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/setup_device.c#L13-L25
-[driver]: https://github.com/espressif/esp-iot-solution/blob/c11ca5c4fa016dea344ae7c9d65df53037ca27cf/components/display/lcd/esp_lcd_st77916/esp_lcd_st77916_spi.c#L140-L158
-[stock]: https://github.com/espressif/esp-emulator/blob/b6a3fa9c29d4c1f4ae53bf5849239dbc34f92b08/examples/parts/co5300/src/lib.rs#L169-L195
 [claim]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L557-L578
-[lines]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1978-L1986
 [draw]: https://github.com/espressif/esp-iot-solution/blob/c11ca5c4fa016dea344ae7c9d65df53037ca27cf/components/display/lcd/esp_lcd_st77916/esp_lcd_st77916_spi.c#L474-L500
 [idf]: https://github.com/espressif/esp-idf/blob/v6.0/components/esp_lcd/spi/esp_lcd_panel_io_spi.c#L338-L401
