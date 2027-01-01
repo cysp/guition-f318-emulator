@@ -12,11 +12,6 @@ turn can still reach the guest on resume.
 unmodified firmware. Keep the timeout control until the handler runs
 and the guest answers the next UART challenge without intervention.
 
-**Find a reproducible factory audio stimulus.** Boot and a dial turn
-produced [silent stereo samples](verification.md#factory-acceptance).
-Compare nonzero V1.0 playback with codec writes, GPIO49 and the mono
-recording. Keep vendor media local.
-
 ## When the board arrives
 
 Record the PCB revision, firmware identity and measurement conditions.
@@ -48,9 +43,10 @@ from the [emulator captures](evidence/README.md).
 - **Audio** — check [GPIO45, GPIO47, R22 and LRCK continuity](hardware.md#audio-wiring)
   before driving I²S. Measure clocks and data directions. Stimulate each
   microphone opening separately to check channel mapping, polarity and
-  analogue gain steps. Check GPIO49 shutdown, CN3 switching and stereo
-  headphone output. Compare equal and opposite phase signals at the
-  speaker with the [predicted mono mix](verification.md#es8389).
+  analogue gain steps. Replay the [factory WAV test](verification.md#factory-music-playback)
+  at volume 70. Check GPIO49 shutdown at U11 CTRL, verify CN3 switching
+  and compare the two headphone channels with the speaker mix. Measure
+  attenuation and cancellation before drawing conclusions about loudness.
 - **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).
   With battery power and then USB, measure BAT+, VCC_OUT and BAT_ADC
   under known loads. Compare simultaneous [ADC readings](verification.md#adc)

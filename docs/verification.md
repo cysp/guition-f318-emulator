@@ -464,12 +464,6 @@ haptic and codec startup traffic, both touch selections and zero-contact
 releases. A swipe may skip sampled points but must follow the submitted
 path in order and open the menu.
 
-The native test checks that V1.0 configures both I²S directions for
-44.1 kHz, 16-bit stereo. In a separate recording we turned the dial
-(`b`) 300 virtual ms after `BOOT_FINISHED` and stopped 600 ms later.
-All 82,176 stereo frames and corresponding speaker samples were zero.
-Nonzero factory playback remains unverified.
-
 V1.0 selects haptic library 6, reads feedback register `0x1A`, sets
 the LRA bit and selects mode 0. With the [TI reset value](hardware.md#haptic-driver)
 it read `0x36` and wrote `0xB6`. The original zero-filled fixture gave
@@ -479,3 +473,75 @@ The 27-minute digest came from a visually checked sequence with turns
 400 ms apart. The menu digest covers three icon rectangles from a separate
 successful swipe. Preserve the original captures. For new references,
 record the firmware identity, inputs and independent observations.
+
+### Factory music playback
+
+Booting to the clock and turning the dial once yielded 82,176 silent
+frames in the original recording. For nonzero output, open the music
+player with a track on the card.
+
+With the [local V1.0 image](evidence/README.md#source-identity), run
+`node --test --test-name-pattern 'factory WAV' tests/firmware/factory.test.ts`.
+The [fixture](../tests/firmware/music.ts) puts a generated stereo PCM file
+in `/MUSIC/TEST.WAV` on a temporary copy of the blank FAT16 card. The
+emulator mounts it read-only in slot 0. The installed card stays blank.
+
+GUITION’s [ZIP demo][music-zip] (`demo/main/music/music.c`) looks for WAV
+and MP3 files in `/sdcard/music` and starts a random track. In V1.0,
+swipe up from the clock, tap the music
+note at (278, 80) for 143 ms, wait 1,900 ms after release and turn **B**
+once. The screen showed TEST and serial reported `DAC: Playing : /music/TEST.WAV`.
+The test waits for that message and records another 500 virtual ms.
+It requires at least 400 ms of active samples to allow for buffering.
+The in-phase magnitude starts at 4000 and increases by 100 per 1024-frame
+block so a skipped or repeated block changes both comparisons.
+
+Separate runs with the original repeating block recorded the I²S trace
+and mono WAV until 1,700 ms after the scheduled turn. The no-turn control
+used the same observation window.
+
+| Input | Guest observation | Nonzero stereo frames | Nonzero mono samples |
+| --- | --- | ---: | ---: |
+| Blank card, turn B | Missing /music directory | 0 | 0 |
+| Test card, no turn | One file found | 0 | 0 |
+| Test card, turn B | Playing TEST.WAV | 26,112 | 19,584 |
+
+The last run began with 287,232 silent frames. All subsequent stereo
+frames matched the input file from its first sample. A separate run with
+`--i2s-instance 1 --i2s-wav raw.wav` matched all 313,344 frames byte for
+byte. Use separate runs because the raw recorder takes the transmitter
+away from the codec. The test checks samples independently of boot latency.
+
+**Codec and amplifier.** V1.0 configured 44.1 kHz, 16-bit stereo in both
+directions and reported volume 70. Before transmission, it set 0x40 to
+0x60 (unmuted) and 0x44 to zero (no mixing). Register 0x43 held 0x50.
+Bit 6 makes DAC2 use DAC1’s 0x46 value of 0xA8 even though 0x47 held
+0xBF. That is 23 half-dB steps below unity, or −11.5 dB on both channels
+([ES8389 registers](hardware.md#codec-controls), pp. 26–28). GPIO49 went
+low then high. Neither the codec settings nor GPIO49 changed during playback.
+
+A [high trace level][gpio-level] can also mean a released pad. In a longer
+run, GDB read GPIO_OUT1 = `0x00020c00`, GPIO_ENABLE1 = `0x20037c00` and
+GPIO_FUNC49_OUT_SEL_CFG = `0x100` after the playback message. Bit 17 in
+both [upper GPIO registers][gpio-bank] and [selector 256][gpio-route]
+confirm an enabled high GPIO output in the emulator.
+
+**Speaker.** The [empty-jack model](hardware.md#speaker-and-headphones)
+averages the two attenuated channels. In the first block each pair below
+lasts 128 frames and the pattern repeats with polarity reversed.
+Ignoring the volume link changed
+the first right-only output from −532 to −2000 at frame 128. Restoring
+the link passed the same test. These are digital counts before any
+physical amplifier gain or filtering.
+
+| Left | Right | Mono |
+| ---: | ---: | ---: |
+| 8000 | 0 | 1064 |
+| 0 | −4000 | −532 |
+| 2000 | −2000 | 0 |
+| 4000 | 4000 | 1064 |
+
+[music-zip]: https://pan.jczn1688.com/directlink/1/HMI%20display/JC3636F318_knob_EN.zip
+[gpio-level]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L273-L298
+[gpio-bank]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/gpio_reg.h#L83-L248
+[gpio-route]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/gpio_reg.h#L18299-L18322

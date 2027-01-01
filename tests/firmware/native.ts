@@ -117,7 +117,7 @@ export function run(
             "--part-wav",
             "codec=speaker.wav",
             "--cosim-log-filter",
-            "BusRequest,BusReply,I2sFormat,I2sOut",
+            "BusRequest,BusReply,GpioLevel,I2sFormat,I2sOut",
           ]
         : []),
       "--timeout",
@@ -158,6 +158,28 @@ export function run(
       return p.data;
     },
   };
+}
+
+export function recording(trace: Trace, wav: Buffer, rate: number) {
+  // esp-emu writes a PCM WAV with a 16-byte fmt chunk and mono s16le samples.
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.toString("ascii", 8, 16), "WAVEfmt ");
+  assert.equal(wav.readUInt32LE(16), 16);
+  assert.equal(wav.readUInt16LE(20), 1);
+  assert.equal(wav.readUInt16LE(22), 1);
+  assert.equal(wav.readUInt32LE(24), rate);
+  assert.equal(wav.readUInt16LE(34), 16);
+  assert.equal(wav.toString("ascii", 36, 40), "data");
+  const speaker = wav.subarray(44);
+  assert.equal(speaker.length, wav.readUInt32LE(40));
+
+  const wire = Buffer.concat(
+    trace.flatMap(({ part, msg }) =>
+      part === "codec" && msg.I2sOut ? [Buffer.from(msg.I2sOut.pcm)] : [],
+    ),
+  );
+  assert.equal(wire.length, speaker.length * 2);
+  return { wire, speaker };
 }
 
 export function checkCodecFormats(trace: Trace, rate: number) {
