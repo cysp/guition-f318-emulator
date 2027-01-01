@@ -2,6 +2,25 @@
 
 use esp_part::prelude::*;
 
+const EN_CHANGE: u8 = 0x20;
+const EN_TOUCH: u8 = 0x40;
+
+struct Config {
+    width: u8,
+    period: u8,
+    irq: u8,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            width: 10,
+            period: 1,
+            irq: EN_CHANGE,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Touch {
     bus: I2cClaim,
@@ -12,8 +31,9 @@ struct Touch {
     sample: [u8; 15],
     position: Option<(u16, u16)>,
     reported: Option<(u16, u16)>,
-    next: u64,
-    last: u64,
+    config: Config,
+    last: Option<u64>,
+    low_until: u64,
     reads: u32,
     unsupported: u32,
 }
@@ -54,13 +74,22 @@ impl Device for Touch {
             return Some(reply);
         }
 
-        match tx.write.as_slice() {
-            [] => (),
-            [reg] => self.reg = *reg,
-            _ => {
-                self.unsupported += 1;
-                return Some(reply);
+        if let Some((&reg, values)) = tx.write.split_first() {
+            match (reg, values) {
+                (_, []) => (),
+                (0xed, [width @ 1..=200]) => self.config.width = *width,
+                (0xee, [period @ 1..=30]) => self.config.period = *period,
+                (0xed, [width @ 1..=200, period @ 1..=30]) => {
+                    self.config.width = *width;
+                    self.config.period = *period;
+                }
+                (0xfa, [irq]) if irq & !(EN_CHANGE | EN_TOUCH) == 0 => self.config.irq = *irq,
+                _ => {
+                    self.unsupported += 1;
+                    return Some(reply);
+                }
             }
+            self.reg = reg + values.len() as u8;
         }
 
         // A single I²C read can span multiple bus requests, including its last byte.
@@ -75,6 +104,9 @@ impl Device for Touch {
             let start = self.reg as usize;
             let data = match self.reg {
                 0xa7 => &[0xb5][..],
+                0xed => &[self.config.width, self.config.period],
+                0xee => &[self.config.period],
+                0xfa => &[self.config.irq],
                 _ => self.sample.get(start..).unwrap_or_default(),
             };
             let Some(bytes) = data.get(..tx.read_len as usize) else {
@@ -116,18 +148,29 @@ impl Device for Touch {
         if self.held {
             return None;
         }
-        let rewind = now < self.last;
-        self.last = now;
-        if !rewind && now < self.next {
-            return None;
+        // Use the current period for both timestamps so changing it doesn't
+        // generate a scan by itself or leave an old deadline in force.
+        let period = u64::from(self.config.period) * 10_000_000;
+        if let Some(last) = self.last.replace(now) {
+            if now < last {
+                self.low_until = 0;
+            } else if now / period == last / period {
+                return None;
+            }
         }
-        self.next = (now / 10_000_000 + 1) * 10_000_000;
 
-        if self.reported == self.position {
+        let changed = self.reported != self.position;
+        self.reported = self.position;
+        let irq = self.config.irq;
+        let pulse =
+            (irq & EN_CHANGE != 0 && changed) || (irq & EN_TOUCH != 0 && self.reported.is_some());
+        // PulseDrive serialises waveforms. Don't queue edges while INT is low.
+        if !pulse || now < self.low_until {
             return None;
         }
-        self.reported = self.position;
-        Some(play(self.int?, false, &[1_000_000], now))
+        let width = u32::from(self.config.width) * 100_000;
+        self.low_until = now + u64::from(width);
+        Some(play(self.int?, false, &[width], now))
     }
 
     fn on_pins(&mut self, levels: u64, _now: u64) {
@@ -136,7 +179,9 @@ impl Device for Touch {
             self.reported = None;
             self.sample = [0; 15];
             self.reg = 0;
-            self.next = 0;
+            self.config = Config::default();
+            self.last = None;
+            self.low_until = 0;
         }
     }
 
@@ -157,18 +202,125 @@ esp_part::export_part!(Touch, buffer = 512);
 mod tests {
     use super::*;
 
-    fn read(t: &mut Touch, reg: Option<u8>, read_len: u32) -> BusReply {
+    fn transaction(t: &mut Touch, write: Vec<u8>, read_len: u32, continues: bool) -> BusReply {
         t.on_bus(&BusRequest {
             correlation_id: 4,
             op: Some(bus_request::Op::I2c(I2cTransaction {
                 addr: 0x15,
-                write: reg.into_iter().collect(),
+                write,
                 read_len,
-                continues: reg.is_none(),
+                continues,
                 ..Default::default()
             })),
         })
         .unwrap()
+    }
+
+    fn read(t: &mut Touch, reg: Option<u8>, len: u32) -> BusReply {
+        transaction(t, reg.into_iter().collect(), len, reg.is_none())
+    }
+
+    fn write(t: &mut Touch, bytes: &[u8]) -> bool {
+        transaction(t, bytes.to_vec(), 0, false).ack
+    }
+
+    fn pulse_width(t: &mut Touch, now: u64) -> u32 {
+        let Some(esp_part::Payload::PulseDrive(p)) = t.poll(now).unwrap().payload else {
+            panic!()
+        };
+        assert_eq!(p.pin, 8);
+        assert!(!p.first_level);
+        let [width] = p.widths_ns.as_slice() else {
+            panic!()
+        };
+        *width
+    }
+
+    #[test]
+    fn configuration_ranges_cursor_and_reset() {
+        let mut t = Touch {
+            reset: Some(9),
+            ..Default::default()
+        };
+        assert_eq!(read(&mut t, Some(0xed), 2).data, [10, 1]);
+        assert_eq!(read(&mut t, Some(0xfa), 1).data, [0x20]);
+        assert!(write(&mut t, &[0xed, 200, 30]));
+        assert!(write(&mut t, &[0xfa, 0x60]));
+        for invalid in [
+            &[0xed, 0][..],
+            &[0xed, 201],
+            &[0xee, 0],
+            &[0xee, 31],
+            &[0xed, 1, 31],
+            &[0xfa, 0x30],
+            &[0xfa, 0x80],
+        ] {
+            assert!(!write(&mut t, invalid));
+        }
+        assert_eq!(read(&mut t, Some(0xed), 1).data, [200]);
+        assert_eq!(read(&mut t, None, 1).data, [30]);
+        assert_eq!(read(&mut t, Some(0xfa), 1).data, [0x60]);
+        t.on_pins(0, 0);
+        assert!(!write(&mut t, &[0xee, 2]));
+        t.on_pins(512, 0);
+        assert_eq!(read(&mut t, Some(0xed), 2).data, [10, 1]);
+        assert_eq!(read(&mut t, Some(0xfa), 1).data, [0x20]);
+    }
+
+    #[test]
+    fn masked_scans_track_the_current_period_without_replaying_changes() {
+        let mut t = Touch {
+            int: Some(8),
+            ..Default::default()
+        };
+        assert!(t.poll(5_000_000).is_none());
+        assert!(write(&mut t, &[0xee, 3]));
+        t.on_input("down:261,151");
+        assert!(t.poll(10_000_000).is_none());
+        t.on_input("up");
+        assert!(t.poll(30_000_000).is_none());
+
+        assert!(write(&mut t, &[0xfa, 0]));
+        t.on_input("down:152,267");
+        assert!(t.poll(59_999_999).is_none());
+        assert_eq!(read(&mut t, Some(2), 1).data, [0]);
+        assert!(t.poll(60_000_000).is_none());
+        assert_eq!(read(&mut t, Some(2), 5).data, [1, 0, 152, 1, 11]);
+        assert!(write(&mut t, &[0xfa, 0x20]));
+        assert!(t.poll(90_000_000).is_none());
+        assert!(write(&mut t, &[0xee, 1]));
+        t.on_input("up");
+        assert!(t.poll(100_000_000).is_some());
+    }
+
+    #[test]
+    fn periodic_touch_and_change_share_one_interrupt_line() {
+        let mut t = Touch {
+            int: Some(8),
+            ..Default::default()
+        };
+        assert!(write(&mut t, &[0xed, 1]));
+        assert!(write(&mut t, &[0xfa, 0x40]));
+        assert!(t.poll(0).is_none());
+        t.on_input("down:1,2");
+        assert_eq!(pulse_width(&mut t, 10_000_000), 100_000);
+        assert_eq!(pulse_width(&mut t, 20_000_000), 100_000);
+        t.on_input("up");
+        assert!(t.poll(30_000_000).is_none());
+        assert_eq!(read(&mut t, Some(2), 1).data, [0]);
+
+        assert!(write(&mut t, &[0xfa, 0x60]));
+        assert!(write(&mut t, &[0xed, 200]));
+        t.on_input("down:1,2");
+        assert_eq!(pulse_width(&mut t, 40_000_000), 20_000_000);
+        t.on_input("move:3,4");
+        assert!(t.poll(50_000_000).is_none());
+        assert_eq!(read(&mut t, Some(2), 5).data, [1, 0, 3, 0, 4]);
+        assert_eq!(pulse_width(&mut t, 60_000_000), 20_000_000);
+        assert!(write(&mut t, &[0xed, 1]));
+        assert!(t.poll(70_000_000).is_none());
+        t.on_input("up");
+        assert_eq!(pulse_width(&mut t, 0), 100_000);
     }
 
     #[test]
@@ -179,12 +331,7 @@ mod tests {
         };
 
         t.on_input("down:261,151");
-        let Some(esp_part::Payload::PulseDrive(p)) = t.poll(0).unwrap().payload else {
-            panic!()
-        };
-        assert_eq!(p.pin, 8);
-        assert!(!p.first_level);
-        assert_eq!(p.widths_ns, [1_000_000]);
+        assert_eq!(pulse_width(&mut t, 0), 1_000_000);
         assert!(t.poll(10_000_000).is_none());
         assert_eq!(read(&mut t, Some(2), 4).data, [1, 1, 5, 0]);
 
