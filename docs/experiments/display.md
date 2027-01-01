@@ -99,7 +99,10 @@ last column gives the expected preview RGB bytes in hex.
    wait 130 ms, then send INVON and DISPON. Write the second vector
    directly and the first after selecting 55. Repeat with a 20 ms low
    GPIO18 pulse in place of SWRESET and quad data in place of single.
-   Release the bus. Capture the square after the P reply and send Q.
+   Before each of these four RAMWRs, reissue CASET for columns 120–125
+   and RASET for a single row. Use rows 112 and 113 after SWRESET,
+   then 114 and 115 after GPIO18 reset. Release the bus. Capture the
+   square after the P reply and send Q.
 
 On Apple Silicon with esp-emu 1.7.0 the [SPI messages][spi] preserved
 all 88 requests including startup, phase bytes, line counts and CS
