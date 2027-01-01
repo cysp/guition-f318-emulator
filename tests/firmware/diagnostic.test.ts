@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test, type TestContext } from "node:test";
+import { crc32 } from "node:zlib";
 
 import boardConfig from "../../board.json" with { type: "json" };
 import { diagnostic, want, image, frameNames } from "./diagnostic.ts";
@@ -170,6 +171,36 @@ void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) 
   assert.throws(() => traceCheck([...trace, extra]), assert.AssertionError);
   assert.throws(() => records("info " + want[0] + "\n"), assert.AssertionError);
   assert.throws(() => records(want[0]), assert.AssertionError);
+});
+
+void test("SDMMC reads two distinct sectors on slot 0 in four-bit mode", (t) => {
+  const card = Buffer.alloc(512 * 1024);
+  const blocks = card.subarray(7 * 512, 9 * 512);
+  for (let i = 0; i < blocks.length; i++) blocks[i] = (i * 37 + (i >> 8)) & 255;
+  const checksum = crc32(blocks).toString(16).padStart(8, "0");
+
+  const { stdout } = run(t, diagnostic, [marker(want[0]), delay(20)], {
+    card,
+    console: "usb-jtag",
+  });
+  assert.deepEqual(stdout.match(/^SDMMC .+$/gm), [
+    `SDMMC slot=0 width=4 ctype=1 ssr=2 crc=${checksum}`,
+  ]);
+  assert.deepEqual(records(stdout), [want[0]]);
+});
+
+void test("empty SDMMC slot times out and the guest still answers USB", (t) => {
+  const { stdout } = run(
+    t,
+    diagnostic,
+    [marker(want[0]), serial("Q"), marker(want[1]), delay(20)],
+    {
+      card: null,
+      console: "usb-jtag",
+    },
+  );
+  assert.deepEqual(stdout.match(/^SDMMC .+$/gm), ["SDMMC init ESP_ERR_TIMEOUT"]);
+  assert.deepEqual(records(stdout), want.slice(0, 2));
 });
 
 function testBoard() {

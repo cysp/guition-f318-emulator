@@ -16,7 +16,6 @@ Add small, public diagnostic programs as individual drivers need them.
 
 | Peripheral | Evidence to collect |
 | --- | --- |
-| SDMMC | Read known bytes over the four-bit bus in slot 0, then repeat without a card. Keep the default card blank and read-only. |
 | WS2812 | Latch twelve distinct GRB values without DMA. Test the factory firmware’s RMT DMA request separately. |
 | DRV2605L | Check mode, library, sequence, GO completion and cancellation over I²C using virtual time. |
 | ADC | Compare firmware readings with known input voltages. Distinguish rail voltage from estimates of battery charge. |
@@ -33,6 +32,8 @@ from the [emulator captures](evidence/README.md).
   before and after touch bus setup with a hardware-safe guest. Use an
   asymmetric colour pattern to check orientation, row
   offset and inversion. Measure backlight and TE timing.
+- **SDMMC** — confirm [slot 0 wiring](hardware.md#reconciling-the-sources)
+  and observe activity on all four data lines during a known read.
 - **Input** — measure contact polarity, pulse width and bounce. Check touch
   coordinates, interrupt timing and release.
 - **Audio** — resolve [GPIO45, GPIO47 and R22](hardware.md#audio-wiring)

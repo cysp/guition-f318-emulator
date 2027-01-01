@@ -1,10 +1,15 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
+#include "driver/sdmmc_host.h"
 #include "driver/spi_master.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_rom_crc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdmmc_cmd.h"
+#include "soc/sdmmc_struct.h"
+#include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
@@ -86,11 +91,44 @@ static void report_spi_pins(void) {
   printf("\n");
 }
 
+static void probe_sdmmc(void) {
+  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+  host.slot = SDMMC_HOST_SLOT_0;
+  sdmmc_slot_config_t slot = {.clk = 24,
+                              .cmd = 25,
+                              .d0 = 20,
+                              .d1 = 21,
+                              .d2 = 22,
+                              .d3 = 23,
+                              .width = 4,
+                              .cd = SDMMC_SLOT_NO_CD,
+                              .wp = SDMMC_SLOT_NO_WP};
+  ESP_ERROR_CHECK(sdmmc_host_init());
+  ESP_ERROR_CHECK(sdmmc_host_init_slot(host.slot, &slot));
+
+  sdmmc_card_t card;
+  esp_err_t err = sdmmc_card_init(&host, &card);
+  if (err == ESP_OK) {
+    static _Alignas(64) uint8_t blocks[2 * 512];
+    ESP_ERROR_CHECK(sdmmc_read_sectors(&card, blocks, 7, 2));
+    // The emulated card can report the same SSR width in one-bit mode.
+    printf("SDMMC slot=%d width=%u ctype=%" PRIx32 " ssr=%u crc=%08" PRIx32
+           "\n",
+           card.host.slot, 1u << card.log_bus_width, SDMMC.ctype.val,
+           (unsigned)card.ssr.cur_bus_width,
+           esp_rom_crc32_le(0, blocks, sizeof(blocks)));
+  } else {
+    printf("SDMMC init %s\n", esp_err_to_name(err));
+  }
+  ESP_ERROR_CHECK(sdmmc_host_deinit_slot(host.slot));
+}
+
 void app_main(void) {
   usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 512,
                                          .tx_buffer_size = 512};
   ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
 
+  probe_sdmmc();
   start_panel();
   ESP_ERROR_CHECK(gpio_install_isr_service(0));
   watch(19);
