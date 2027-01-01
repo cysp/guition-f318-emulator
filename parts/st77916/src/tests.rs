@@ -59,8 +59,9 @@ fn odd_factory_chunks_and_dirty_rows() {
         send(&mut p, 4, chunk, chunk.len() == 32767)
     }
 
-    for (i, v) in p.gram[..360 * 360].iter().enumerate() {
-        assert_eq!(*v, i as u16)
+    for (i, &[r, g, b]) in p.gram[..360 * 360].iter().enumerate() {
+        let word = u16::from(r >> 3) << 11 | u16::from(g >> 2) << 5 | u16::from(b >> 3);
+        assert_eq!(word, i as u16)
     }
     assert_eq!(p.render().unwrap().len(), 518408);
     assert!(p.render().is_none());
@@ -118,7 +119,7 @@ fn reject_broken_transfers_and_bound_storage() {
     cmd(&mut p, 0x36, &[32]);
     cmd(&mut p, 42, &[1, 133, 1, 133]);
     cmd(&mut p, 44, &[1, 2]);
-    assert_eq!(p.gram[389 * 360], 258);
+    assert_eq!(p.gram[389 * 360], [0, 32, 16]);
 }
 
 #[test]
@@ -130,7 +131,7 @@ fn writes_cross_the_preview_edge_without_wrapping() {
     cmd(&mut p, 0x2c, &[0xf8, 0]);
     cmd(&mut p, 0x3c, &[7, 224, 0, 31, 0xff, 0xff]);
     let hidden = 360 * 360 + 9;
-    assert_eq!(&p.gram[hidden..hidden + 2], &[0x001f, 0xffff]);
+    assert_eq!(&p.gram[hidden..hidden + 2], &[[0, 0, 255], [255; 3]]);
     let row = p.render().unwrap();
     assert_eq!(&row[..4], &[103, 1, 1, 0]);
     assert_eq!(&row[44..52], &[255, 0, 0, 255, 0, 255, 0, 255]);
@@ -140,8 +141,8 @@ fn writes_cross_the_preview_edge_without_wrapping() {
     cmd(&mut p, 0x2b, &[0, 29, 0, 30]);
     cmd(&mut p, 0x2c, &[0, 1, 0, 2, 0, 3, 0, 4]);
     let visible = 359 * 360 + 9;
-    assert_eq!(&p.gram[hidden..hidden + 2], &[1, 2]);
-    assert_eq!(&p.gram[visible..visible + 2], &[3, 4]);
+    assert_eq!(&p.gram[hidden..hidden + 2], &[[0, 0, 8], [0, 0, 16]]);
+    assert_eq!(&p.gram[visible..visible + 2], &[[0, 0, 24], [0, 0, 33]]);
 }
 
 #[test]
@@ -150,7 +151,7 @@ fn pin_reset_shortens_the_default_window_without_clearing_hidden_rows() {
     // Set only CASET. The default RASET ends at 389 on power-up.
     cmd(&mut p, 0x2a, &[0; 4]);
     cmd(&mut p, 0x2c, &[0xff; 390 * 2]);
-    assert_eq!(p.gram[389 * 360], 0xffff);
+    assert_eq!(p.gram[389 * 360], [255; 3]);
     assert_eq!(p.unsupported, 0);
 
     p.on_pins(128, 0);
@@ -158,13 +159,13 @@ fn pin_reset_shortens_the_default_window_without_clearing_hidden_rows() {
     cmd(&mut p, 0x11, &[]);
     // A two-byte RGB565 pixel is incomplete in the 18-bit reset format.
     cmd(&mut p, 0x2c, &[0xf8, 0]);
-    assert_eq!(p.gram[0], 0xffff);
+    assert_eq!(p.gram[0], [255; 3]);
 
     cmd(&mut p, 0x3a, &[0x55]);
     cmd(&mut p, 0x2a, &[0; 4]);
     cmd(&mut p, 0x2c, &[0; 361 * 2]);
-    assert_eq!(p.gram[359 * 360], 0);
-    assert_eq!(p.gram[360 * 360], 0xffff);
+    assert_eq!(p.gram[359 * 360], [0; 3]);
+    assert_eq!(p.gram[360 * 360], [255; 3]);
 }
 
 #[test]
@@ -176,25 +177,25 @@ fn software_reset_keeps_orientation_and_format_but_resets_the_window() {
     cmd(&mut p, 0x2c, &[0xf8, 0]);
     cmd(&mut p, 1, &[]);
     assert!(!p.lit());
-    assert_eq!(p.gram[101 * 360 + 218], 0xf800);
+    assert_eq!(p.gram[101 * 360 + 218], [255, 0, 0]);
 
     // Default MV window is 390 columns wide. Continue into column 389
     // and then the next page, with no new MADCTL or COLMOD command.
     cmd(&mut p, 0x11, &[]);
     cmd(&mut p, 0x2c, &[0x07, 0xe0]);
-    assert_eq!(p.gram[359], 0x07e0);
+    assert_eq!(p.gram[359], [0, 255, 0]);
     cmd(&mut p, 0x3c, &[0; 388 * 2]);
     cmd(&mut p, 0x3c, &[0, 31, 0xff, 0xff]);
-    assert_eq!(p.gram[389 * 360 + 359], 31);
-    assert_eq!(p.gram[358], 0xffff);
+    assert_eq!(p.gram[389 * 360 + 359], [0, 0, 255]);
+    assert_eq!(p.gram[358], [255; 3]);
 
     p.on_pins(128, 0);
     p.on_pins(128 | (1 << 18), 1);
     cmd(&mut p, 0x11, &[]);
     cmd(&mut p, 0x3a, &[0x55]);
     cmd(&mut p, 0x2c, &[0xff, 0xe0]);
-    assert_eq!(p.gram[0], 0xffe0);
-    assert_eq!(p.gram[389 * 360 + 359], 31);
+    assert_eq!(p.gram[0], [255, 255, 0]);
+    assert_eq!(p.gram[389 * 360 + 359], [0, 0, 255]);
     assert_eq!(p.unsupported, 0);
 }
 
@@ -216,7 +217,7 @@ fn blanking_reset_and_te() {
 
     p.on_pins(128, 0);
     assert!(!p.lit());
-    assert_eq!(p.gram[0], 0xf800);
+    assert_eq!(p.gram[0], [255, 0, 0]);
 }
 
 #[test]
@@ -289,14 +290,71 @@ fn split_headers_and_rejected_writes_end_at_chip_select() {
     send(&mut p, 1, &[0x2c, 0], true);
     send(&mut p, 4, &[0xf8], true);
     send(&mut p, 4, &[0x00], false);
-    assert_eq!(p.gram[0], 0xf800);
+    assert_eq!(p.gram[0], [255, 0, 0]);
 
     send(&mut p, 1, &[2, 0], false);
     send(&mut p, 1, &[0x32, 0, 44, 0], true);
     send(&mut p, 1, &[0xff], true);
     send(&mut p, 4, &[0, 0], false);
     assert_eq!(p.unsupported, 2);
-    assert_eq!(p.gram[0], 0xf800);
+    assert_eq!(p.gram[0], [255, 0, 0]);
     cmd(&mut p, 44, &[0, 31]);
-    assert_eq!(p.gram[0], 31);
+    assert_eq!(p.gram[0], [0, 0, 255]);
+}
+
+#[test]
+fn colmod_selects_future_writes_independently_of_rgb_interface() {
+    let mut p = panel();
+    cmd(&mut p, 0x3a, &[0x65]);
+    cmd(&mut p, 0x2c, &[0x84, 0x11]);
+    cmd(&mut p, 0x3a, &[0x56]);
+    cmd(&mut p, 0x3c, &[0x04, 0x80, 0xfc, 0xff, 0x03, 0x07]);
+    cmd(&mut p, 0x3a, &[0x05]);
+    cmd(&mut p, 0x3c, &[0x19, 0x67]);
+    assert_eq!(p.unsupported, 0);
+    assert_eq!(
+        p.render().unwrap()[8..24],
+        [132, 130, 140, 255, 4, 130, 255, 255, 255, 0, 4, 255, 24, 44, 57, 255]
+    );
+    cmd(&mut p, 0x36, &[8]);
+    cmd(&mut p, 0x20, &[]);
+    assert_eq!(
+        p.render().unwrap()[8..16],
+        [115, 125, 123, 255, 0, 125, 251, 255]
+    );
+}
+
+#[test]
+fn quad_rgb666_carries_only_while_selected() {
+    let mut p = panel();
+    cmd(&mut p, 0x3a, &[0x66]);
+    send(&mut p, 1, &[0x32, 0, 0x2c, 0], true);
+    send(&mut p, 4, &[0x54], true);
+    send(&mut p, 4, &[0xa8, 0x40, 0x7c, 0x80], true);
+    send(&mut p, 4, &[0x84, 0xfc, 0xfc], false);
+    assert_eq!(p.unsupported, 1);
+    cmd(&mut p, 0x3c, &[0, 0, 4]);
+    assert_eq!(
+        p.render().unwrap()[8..20],
+        [85, 170, 65, 255, 125, 130, 134, 255, 0, 0, 4, 255]
+    );
+}
+
+#[test]
+fn invalid_format_and_clock_rewind_isolate_partial_writes() {
+    let mut p = panel();
+    cmd(&mut p, 0x3a, &[0x57]);
+    cmd(&mut p, 0x2c, &[0xff; 6]);
+    assert_eq!(p.unsupported, 2);
+    assert!(p.render().is_none());
+
+    cmd(&mut p, 0x3a, &[6]);
+    p.poll(100);
+    send(&mut p, 1, &[2, 0, 0x2c, 0, 0xfc, 0], true);
+    p.poll(0);
+    send(&mut p, 1, &[0], false);
+    assert_eq!(p.unsupported, 3);
+    assert!(p.render().is_none());
+    cmd(&mut p, 0x2c, &[0, 4, 0]);
+    assert_eq!(p.render().unwrap()[8..12], [0, 4, 0, 255]);
 }

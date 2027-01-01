@@ -48,14 +48,36 @@ Firmware can replace it with CASET and RASET.
 The part follows the hardware-reset row entry 0x0167 on p. 174 even
 though power-on uses 0x0185. Both resets preserve display memory.
 The model starts with zeros for reproducibility. Sitronix describes
-power-on RAM as random. Only RGB565 writes
-are implemented. Select that format after power-on or hardware reset.
-Reset delays are not enforced.
+power-on RAM as random. Reset delays are not enforced.
 
 For writes past a full window, p. 119 describes counter wrap and p. 191
 says to ignore excess RAMWRC pixels. The model stops the write and
 counts overflow as unsupported. Whether excess RAMWR pixels overwrite
 the start of the window remains open.
+
+## Pixel formats
+
+COLMOD (0x3A, p. 190) selects MCU data width with IFPF (bits 2–0).
+VIPF (bits 6–4) controls the separate RGB interface. The model accepts
+0x05, 0x55 and 0x65 for RGB565 and 0x06, 0x56 and 0x66 for RGB666.
+Other values block pixel writes until a supported selection or hardware
+reset. Use the last command on the bus, since panel initialisation can
+override the driver's initial choice.
+
+For both single (0x02) and quad (0x32) writes, RGB565 takes two bytes,
+high byte first. RGB666 takes three bytes, red then green then blue,
+with each component in bits 7–2 (pp. 68–72). The quad diagram on p. 72
+labels blue B7 B6 B5 B2 B1 B0. The model uses the same six high bits
+for all three components and ignores low padding, consistent with the
+single-line drawing and the [archive](../hardware.md#reconciling-the-sources)
+ES8389 example's `components/esp_lcd_st77916/esp_lcd_st77916_spi.c`
+(lines 89–98, 419–424, 444–448 and 497–500).
+
+The model expands each component to eight bits by repeating its most
+significant bits on write. This preserves existing RGB565 previews and
+all six RGB666 bits across format changes. The [pixel probe](../experiments/display.md#pixel-formats)
+checks digital output. The panel's mapping to optical levels, response
+to nonzero padding and handling of interrupted pixels remain unmeasured.
 
 ## From transfer to preview
 
@@ -65,10 +87,10 @@ the start of the window remains open.
    writes it reads MOSI and leaves MISO undriven. It accepts three-wire
    writes without a reply because [one-line data still goes out on D][sio].
 2. **Update display memory.** CASET and RASET set inclusive windows in
-   360 × 390 RGB565 memory. RAMWR starts a write and RAMWRC continues it.
-   MADCTL supports MX, MY, MV and BGR. If a transfer ends halfway through
-   a pixel, the model keeps the first byte while chip select remains
-   asserted. An aborted write leaves completed pixels intact.
+   360 × 390 memory. RAMWR starts a write and RAMWRC resumes at the next
+   pixel. MADCTL supports MX, MY, MV and BGR. The model carries partial
+   pixels across chunks while CS stays asserted. Releasing CS discards
+   any incomplete pixel and leaves completed pixels intact.
 3. **Determine visibility.** The preview goes blank when the panel sleeps,
    the display turns off, reset goes low on GPIO18 or the backlight turns
    off on GPIO7. Display memory survives all four events. The backlight is

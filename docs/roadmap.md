@@ -14,30 +14,28 @@ ordinary unmodified firmware.
 
 ### Display and input
 
-Start with pixel formats. Use the [addressing and reset controls](experiments/display.md#resolution-and-addressing)
-to separate packing errors from coordinate errors.
+Use the [addressing](experiments/display.md#resolution-and-addressing)
+and [pixel format](experiments/display.md#pixel-formats) controls to
+isolate command effects.
 
-1. **Pixel formats and reset.** Vary COLMOD, hardware and software reset
-   and single versus quad writes. Split RGB565 and RGB666 inside a pixel
-   with CS held and released. Require exact colours, carry and recovery.
-2. **Digital commands.** Compare the [write profile](hardware/display.md)
+1. **Digital commands.** Compare the [write profile](hardware/display.md)
    against the command tables. Trace page protection, read opcodes and
    dummy cycles. Check whether replies reach the guest. Rank partial
    display, scrolling and missing commands by observable effect.
-3. **Peripheral independence.** Initialise and reset GPIO18 and GPIO9
+2. **Peripheral independence.** Initialise and reset GPIO18 and GPIO9
    separately. Repeat [quad writes](experiments/guition.md#display-and-touch)
    while reading touch and haptics. Compare pin configuration, SPI
    reports, I²C replies and pixels before blaming a reported pad.
-4. **Touch.** Compare [register descriptions](hardware/inputs.md#touch).
+3. **Touch.** Compare [register descriptions](hardware/inputs.md#touch).
    Vary 0xED, 0xEE and 0xFA independently. Check ACK, readback, pulse
    width, coherent split reads and [short taps](experiments/touch.md#short-taps)
    with polling and IRQs. Identify variant-specific sleep and gesture
    controls before assigning semantics.
-5. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
+4. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
    Sweep contact widths, spacing, reversals and overlaps in virtual time.
    Compare GPIO edges and [decoder counts](experiments/input.md#comparing-the-decoders)
    separately from [interactive scheduling](architecture.md#timing-and-ownership).
-6. **Timing and visibility.** Compare TE modes and scanline settings,
+5. **Timing and visibility.** Compare TE modes and scanline settings,
    sleep delays, blanking and PWM handover. Log requested pulses,
    guest edge timestamps and retained pixels. Separate polling jitter
    from the controller's programmed period.

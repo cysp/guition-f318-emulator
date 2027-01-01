@@ -12,10 +12,39 @@ enum Reset {
     Software,
 }
 
+#[derive(Clone, Copy, Default)]
+enum PixelFormat {
+    #[default]
+    Rgb666,
+    Rgb565,
+    Unsupported,
+}
+
+impl PixelFormat {
+    // Expand to the preview's precision on write so COLMOD changes never
+    // reinterpret stored pixels. Both QSPI opcodes carry whole bytes.
+    fn decode(&self, bytes: &[u8]) -> Option<[u8; 3]> {
+        match (self, bytes) {
+            (Self::Rgb565, &[hi, lo]) => {
+                let r = hi >> 3;
+                let g = (hi & 7) << 3 | lo >> 5;
+                let b = lo & 31;
+                Some([r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2])
+            }
+            (Self::Rgb666, &[r, g, b]) => Some([r, g, b].map(|v| (v & 0xfc) | v >> 6)),
+            _ => None,
+        }
+    }
+}
+
 enum Transfer {
     Header(Vec<u8>),
     Params(u8, Vec<u8>),
-    Pixels { lines: u32, high: Option<u8> },
+    Pixels {
+        lines: u32,
+        bytes: [u8; 3],
+        used: usize,
+    },
     Invalid,
 }
 
@@ -32,7 +61,7 @@ struct Controller {
     on: bool,
     invert: bool,
     te: bool,
-    rgb565: bool,
+    format: PixelFormat,
     mad: u8,
     cols: (usize, usize),
     rows: (usize, usize),
@@ -60,7 +89,7 @@ struct Panel {
     pwm: Option<(u64, u64)>,
     ctrl: Controller,
     transfer: Transfer,
-    gram: Vec<u16>,
+    gram: Vec<[u8; 3]>,
     dirty: Option<(usize, usize)>,
     out: Vec<u8>,
     last: u64,
@@ -92,7 +121,7 @@ impl Panel {
             Reset::Hardware => ctrl.rows = ctrl.cols,
             Reset::Software => {
                 ctrl.set_madctl(self.ctrl.mad);
-                ctrl.rgb565 = self.ctrl.rgb565;
+                ctrl.format = self.ctrl.format;
             }
         }
         self.ctrl = ctrl;
@@ -108,7 +137,7 @@ impl Panel {
         (lo <= hi && hi < limit).then_some((lo, hi))
     }
 
-    fn pixel(&mut self, value: u16) -> Option<()> {
+    fn pixel(&mut self, value: [u8; 3]) -> Option<()> {
         let c = &mut self.ctrl;
         let width = c.cols.1 - c.cols.0 + 1;
         let mut x = c.cols.0 + c.cursor % width;
@@ -169,7 +198,7 @@ impl Panel {
             let c = &mut self.ctrl;
             phase = match header[..] {
                 [op @ (2 | 0x32), 0, cmd @ (0x2c | 0x3c), 0] if c.page == 0 => {
-                    if !c.rgb565 {
+                    if matches!(c.format, PixelFormat::Unsupported) {
                         return None;
                     }
                     let lines = if op == 2 { 1 } else { 4 };
@@ -179,7 +208,11 @@ impl Panel {
                         }
                         c.cursor = 0;
                     }
-                    Pixels { lines, high: None }
+                    Pixels {
+                        lines,
+                        bytes: [0; 3],
+                        used: 0,
+                    }
                 }
                 [2, 0, cmd, 0] => Params(cmd, Vec::new()),
                 _ => return None,
@@ -189,14 +222,14 @@ impl Panel {
         }
 
         match &mut phase {
-            Pixels { lines, high } if data.is_empty() || s.tx_lines == *lines => {
-                let mut bytes = high.take().into_iter().chain(data.iter().copied());
-                while let Some(a) = bytes.next() {
-                    let Some(b) = bytes.next() else {
-                        *high = Some(a);
-                        break;
-                    };
-                    self.pixel(u16::from_be_bytes([a, b]))?;
+            Pixels { lines, bytes, used } if data.is_empty() || s.tx_lines == *lines => {
+                for &byte in data {
+                    bytes[*used] = byte;
+                    *used += 1;
+                    if let Some(rgb) = self.ctrl.format.decode(&bytes[..*used]) {
+                        self.pixel(rgb)?;
+                        *used = 0;
+                    }
                 }
             }
             Params(_, params)
@@ -233,10 +266,15 @@ impl Panel {
                 self.repaint()
             }
             (0x3a, [format]) => {
-                c.rgb565 = matches!(format, 0x55 | 5);
-                if !c.rgb565 {
-                    self.unsupported += 1
-                }
+                // IFPF selects the MCU interface independently of RGB VIPF.
+                c.format = match format {
+                    0x05 | 0x55 | 0x65 => PixelFormat::Rgb565,
+                    0x06 | 0x56 | 0x66 => PixelFormat::Rgb666,
+                    _ => {
+                        self.unsupported += 1;
+                        PixelFormat::Unsupported
+                    }
+                };
             }
             (0x2a | 0x2b, _) => {
                 let col = cmd == 0x2a;
@@ -278,7 +316,7 @@ impl Device for Panel {
         self.bl = pin("BL");
         self.te = pin("TE");
         self.rst = pin("RST");
-        self.gram.resize(W * H, 0);
+        self.gram.resize(W * H, [0; 3]);
         self.reset(Reset::PowerOn);
     }
 
@@ -323,7 +361,7 @@ impl Device for Panel {
         } else {
             match phase {
                 Transfer::Params(cmd, args) => self.command(cmd, &args),
-                Transfer::Pixels { high: None, .. } => (),
+                Transfer::Pixels { used: 0, .. } => (),
                 _ => self.unsupported += 1,
             }
         }
@@ -403,21 +441,18 @@ impl Device for Panel {
         let lit = self.lit();
         for &pixel in &self.gram[first * W..(last + 1) * W] {
             // F318 preview assumes the vendor's INVON setting displays source colours.
-            let value = if !lit {
-                0
+            let mut rgb = if !lit {
+                [0; 3]
             } else if self.ctrl.invert {
                 pixel
             } else {
-                !pixel
+                pixel.map(|v| !v)
             };
-            let mut r = (value >> 11) as u8;
-            let g = (value >> 5) as u8 & 63;
-            let mut b = value as u8 & 31;
             if self.ctrl.mad & 8 != 0 {
-                std::mem::swap(&mut r, &mut b)
+                rgb.swap(0, 2);
             }
-            self.out
-                .extend([r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2, 255]);
+            self.out.extend(rgb);
+            self.out.push(255);
         }
         Some(&self.out)
     }
