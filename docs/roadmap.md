@@ -16,7 +16,6 @@ Add small, public diagnostic programs as individual drivers need them.
 
 | Peripheral | Evidence to collect |
 | --- | --- |
-| WS2812 | Latch twelve distinct GRB values without DMA. Test the factory firmware’s RMT DMA request separately. |
 | DRV2605L | Check mode, library, sequence, GO completion and cancellation over I²C using virtual time. |
 | ADC | Compare firmware readings with known input voltages. Distinguish rail voltage from estimates of battery charge. |
 | ES8389 | Supply independent microphone and playback signals. Check mute, gain, amplifier control, channel duplication and cancellation. |
@@ -36,6 +35,8 @@ from the [emulator captures](evidence/README.md).
   and observe activity on all four data lines during a known read.
 - **Input** — measure contact polarity, pulse width and bounce. Check touch
   coordinates, interrupt timing and release.
+- **WS2812** — compare [ring order and colour](verification.md#ws2812-ring)
+  on the board and check the shared BOOT line across reset.
 - **Audio** — resolve [GPIO45, GPIO47 and R22](hardware.md#audio-wiring)
   before driving the audio interface. Check both microphone openings,
   headphone insertion and the speaker’s mono mix.

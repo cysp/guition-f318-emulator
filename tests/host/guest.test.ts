@@ -14,7 +14,28 @@ async function until(m: Machine, record: string) {
   }
 }
 
-void test("two instances, full guest transcript, retained frame, reset and restart", async (t) => {
+async function checkRing(m: Machine, frames: number) {
+  // The strip exposes RGB by pixel index, independently of the guest’s GRB payload.
+  const rgb = [
+    "ff0000",
+    "00ff00",
+    "0000ff",
+    "012345",
+    "6789ab",
+    "efcd12",
+    "408020",
+    "081004",
+    "010280",
+    "aa5533",
+    "66cc99",
+    "123456",
+  ];
+  const expected = [`frames=${frames}`, "pixels=12", ...rgb.map((color, i) => `${i}=#${color}`)];
+  const state = await m.command("part ring state");
+  assert.deepEqual(state.split(" ").sort(), expected.sort());
+}
+
+void test("two instances, full guest transcript, display and ring across reset and restart", async (t) => {
   const first = new Session(diagnostic),
     second = new Session(diagnostic);
   t.after(() => Promise.all([first.stop(), second.stop()]).then(() => {}));
@@ -39,6 +60,7 @@ void test("two instances, full guest transcript, retained frame, reset and resta
   }
   assert.deepEqual(m.serial.match(/^@F1 [^\r\n]+/gm), want);
 
+  await checkRing(m, 1);
   await n.render();
   assert(n.frame.pixels.equals(image("zero")));
   assert.match(await n.command("part dial state"), /sent=0/);
@@ -49,9 +71,11 @@ void test("two instances, full guest transcript, retained frame, reset and resta
     assert(Date.now() < end, "second boot");
     await sleep(20);
   }
+  await checkRing(m, 2);
   assert.match(await m.command("part dial state"), /sent=2/);
 
   const next = await first.restart();
   await until(next, want[0]);
+  await checkRing(next, 1);
   assert.match(await next.command("part dial state"), /sent=0/);
 });

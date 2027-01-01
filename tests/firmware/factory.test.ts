@@ -68,7 +68,7 @@ void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
     "06ea060e3bdc13fb0d24d276c26ba07de89e2e52dfe32b8f6859d406bafbfe6f",
   );
 
-  const { stdout, trace, pixels } = run(t, image, [
+  const { stdout, stderr, trace, pixels } = run(t, image, [
     wait("BOOT_FINISHED", "5s"),
     delay(1300),
     snap("clock"),
@@ -107,6 +107,7 @@ void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
   ])
     assert(stdout.includes(text), text);
   assert.doesNotMatch(stdout, /Could not find DRV2605/);
+  assert.match(stderr, /RMT: TX ch3 DMA mode requested/);
 
   for (const name of [
     "clock",
