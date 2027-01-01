@@ -15,7 +15,7 @@ async function until(m: Machine, record: string, start = 0) {
   }
 }
 
-async function checkNvs(m: Machine, count: number, reset?: "reset" | "reset --soft") {
+async function checkNvsBoot(m: Machine, count: number, reset?: "reset" | "reset --soft") {
   // Resets append to the same UART stream. Only inspect this boot.
   const start = reset ? m.serial.length : 0;
   if (reset) await m.command(reset);
@@ -41,15 +41,15 @@ void test("NVS survives chip resets, stays private and starts fresh on restart",
   });
 
   const a = await first.restart();
-  await checkNvs(a, 1);
-  await checkNvs(a, 2, "reset");
+  await checkNvsBoot(a, 1);
+  await checkNvsBoot(a, 2, "reset");
 
   const b = await second.restart();
-  await checkNvs(b, 1);
-  await checkNvs(a, 3, "reset --soft");
-  await checkNvs(b, 2, "reset");
-  await checkNvs(await first.restart(), 1);
-  await checkNvs(b, 3, "reset");
+  await checkNvsBoot(b, 1);
+  await checkNvsBoot(a, 3, "reset --soft");
+  await checkNvsBoot(b, 2, "reset");
+  await checkNvsBoot(await first.restart(), 1);
+  await checkNvsBoot(b, 3, "reset");
 });
 
 async function checkRing(m: Machine, frames: number) {

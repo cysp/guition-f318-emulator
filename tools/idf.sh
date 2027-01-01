@@ -17,6 +17,7 @@ bash "$idf/install.sh" esp32s31
 (
   source "$idf/export.sh"
   export IDF_COMPONENT_MANAGER=0 CMAKE_BUILD_PARALLEL_LEVEL=4
+  # Let ESP-IDF find project defaults even after an environment or CMake cache override.
   unset SDKCONFIG_DEFAULTS
 
   # An existing menuconfig can override tracked defaults. Leave it untouched.
@@ -25,7 +26,7 @@ bash "$idf/install.sh" esp32s31
     mkdir -p "$build"
     : > "$build/diagnostic.sdkconfig"
     idf.py --preview -C "$project" -B "$build" -D IDF_TARGET=esp32s31 \
-      -D SDKCONFIG="$build/diagnostic.sdkconfig" merge-bin
+      -D SDKCONFIG="$build/diagnostic.sdkconfig" -D SDKCONFIG_DEFAULTS= merge-bin
   }
 
   build_guest "$PWD/firmware/diagnostic" "$PWD/firmware/diagnostic/build"
