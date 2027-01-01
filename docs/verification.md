@@ -36,7 +36,7 @@ because the build replaces `dist/`.
 | Host or shared protocol | `npm run build` | `npm test` and `npm run diagnostic`. Add `npm run installed` for process or packaging changes and `npm run browser` for viewer traffic |
 | Web client | `npm run build` | `npm run browser` |
 | Diagnostic firmware or toolchain | `npm run guests` | `npm run diagnostic` and each suite that uses the changed image |
-| Factory behaviour or reference data | Set up V1.0 and rebuild any changed runtime | `npm run factory` with Chrome. For music also run [factory:media](#factory-psram), [factory:pause](#factory-playback-pause) and [factory:player](#factory-player-controls) |
+| Changes affecting factory integration or reference data | Set up V1.0 and rebuild any changed runtime | `npm run factory` with Chrome. For music also run [factory:media](#factory-psram), [factory:pause](#factory-playback-pause) and [factory:player](#factory-player-controls) |
 
 For a regression, reproduce the failure, apply the fix and rerun the same
 test with unchanged expectations. Distinguish the input the host submitted,
@@ -814,6 +814,12 @@ Repeat without the edit. Remove `.local/irq.json` when finished.
 
 ## Factory acceptance
 
+Use these local checks to catch regressions across multiple peripherals
+with an unmodified guest. A changed screen or serial message is a clue.
+Trace the input, bus traffic and output, then isolate any discrepancy
+with a [diagnostic guest](#esp-idf-observations) before changing the
+board. Keep application-specific expectations in the factory tests.
+
 The [native tests](../tests/firmware/factory.test.ts) and
 [Chrome test](../tests/browser/factory.test.ts) use the [V1.0 captures](evidence/README.md).
 The [reference reader](../tests/firmware/references.ts) complements RGB
@@ -898,8 +904,9 @@ memory demand, installed capacity or the cause of the playback pauses.
 
 ### Factory playback pause
 
-**V1.0 kept sending silence at 44.1 kHz.** Whether the next samples
-arrived depended on when the dial moved, even while audio was playing.
+**I²S kept delivering 256-frame buffers at 44.1 kHz during silence.**
+Both channels contained zeros. When playback resumed, the first active
+frame matched the next source frame. Check timing and content separately.
 Run `npm run factory:pause` locally after the [factory setup](#factory-psram).
 The [probe](../tests/firmware/pause.test.ts) boots a fresh 16 MiB session
 per case. It uses the [same music selection](#factory-music-playback)
@@ -951,8 +958,8 @@ As a separate control, changing only the WAV sample rate and byte rate
 gave 44,800 active frames at 32 kHz and 62,208 at 48 kHz (1.40 and
 1.30 seconds). The guest reconfigured I²S. Only the bus comparison
 applies here because `--part-wav` warned that it omitted samples after
-the rate changed. These runs support a time-dependent effect but cannot
-identify a firmware timer, a selection preview or a buffering policy.
+the rate changed. Use the I²S trace to check continuity across a rate
+change.
 
 [pause-clock]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [pause-drive]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1437-L1450
@@ -960,24 +967,10 @@ identify a firmware timer, a selection preview or a buffering policy.
 
 ### Factory player controls
 
-**Select with a horizontal swipe while idle, then turn B several times
-quickly and stop.** With a populated card, swipe up from the clock and
-tap the music note at (278, 80). In the viewer, B is also Right or Up
-with the display focused. The default card is blank and the viewer has
-no live sound. Run `npm run factory:player` for the local two-WAV test.
-It checks continuous playback of each manually selected track. The
-[repeat experiment](#factory-repeat-with-wav-and-mp3) separately checks
-what happened when the first track ended without further input.
-
-GUITION’s [F318 booklet][music-zip] (`1-Instructions`, pp. 5–6, §2)
-describes rotation to start and left/right swipes to change songs. It
-doesn't specify how many contact closures make a rotation. The
-[product listing][music-rd] also advertises knob track changes without
-identifying the player mode or firmware version. The archive’s ESP-IDF
-`demo` and `msc_demo` disable `MUSIC_DEMO` by default. Their
-`main/music/music.c` plays one random file when enabled. GUITION’s
-[board test][music-bsp] plays a tone or recording. Neither example
-defines the V1.0 player controls.
+Run `npm run factory:player` locally to check that touch and GPIO inputs
+lead to the expected display pixels, SD file selection, stereo I²S data
+and mono output in one session. Compare the audio with the generated
+PCM even when the screen and serial log agree.
 
 The [test](../tests/firmware/player.test.ts) uses V1.0, 16 MiB PSRAM
 and a fresh read-only card. `HALF.WAV` contains half the amplitude of
@@ -999,113 +992,10 @@ audio. Each name also matched a separate run with its own serial
 titles and paths but failed at I²S frame 0 (8000 instead of 4000).
 Restoring the payloads passed.
 
-**Does a later turn change tracks?** Repeat the [pause experiment](#factory-playback-pause)
-with the two-file card, starting with one B and timing a second A or B
-from `Playing : /music/HALF.WAV`. Across six fresh runs the title
-remained HALF at each capture and only one file start was logged.
-All began with 60,160 matching frames. A at 500, 1,050 or 2,500 ms
-and B at 500 ms gave no further audio within 5.3 seconds. B at 1,050
-or 2,500 ms added exactly the remaining 38,144 frames of HALF from
-frame 60,160, as in the one-file timing test. The matching samples
-distinguish a resumed track from a dial click or a restart.
-
-**Playback duration.** Each row below used the same two 163,840-frame
-files and the same input timing except for the number of
-[75 ms B pulses](hardware.md#dial), 150 ms apart. A single burst of
-nonzero stereo frames followed each group.
-
-| B pulses | Consecutive frames from HALF | Track finished |
-| ---: | ---: | --- |
-| 1 | 60,160 | No |
-| 2 | 157,440 | No |
-| 3 | 163,840 | Yes |
-
-With a longer generated melody (884,736 frames of quarter-second tones),
-three, six and ten pulses produced 254,720, 549,632 and 884,736 matching
-frames respectively. Ten played the entire 20.06 seconds without a
-gap in the I²S output. These results are consistent with a wind-up music
-box. They don't establish a fixed duration per pulse. Six A pulses
-alone gave silence. So did three B followed immediately by three A.
-A centre tap and a 1.5 s centre press while idle gave no audio. A centre
-tap or a left swipe during playback in separate runs left the current
-track playing.
-
-### Factory repeat with WAV and MP3
-
-**V1.0 played the first track once in both formats.** With list repeat
-selected, neither run started the second track on its own during the
-observation window. I²S continued to deliver stereo zeros. Selecting
-the second track manually worked in both runs.
-
-**Settings check.** From the main menu tap the centre settings icon,
-APP (266, 230), then Music Player (175, 168). V1.0 highlighted list
-repeat by default. The earlier WAV checks compared the three settings.
-In three fresh sessions select single repeat, list repeat or random.
-Tap back twice and swipe down to the main menu. Open music and
-send ten B pulses 150 ms apart. All three played HALF once and
-sent zeros for the remaining 10.3 seconds. A
-separate default run stayed silent for 27.3 seconds after HALF ended.
-
-Repeating each selection with a further pair of B pulses 7.5 seconds
-after the first group began restarted HALF at frame zero. Reopening
-settings confirmed each selection was still highlighted.
-
-**Format comparison.** This separate local probe used the
-[V1.0 image](evidence/README.md#source-identity), esp-emu 1.7.0 on
-Apple Silicon and 16 MiB PSRAM. A fresh settings check
-with the MP3 card showed list repeat highlighted. Leave that default
-unchanged for each playback run.
-
-| Two-file card | Only path logged before manual selection | Trailing stereo zero frames | After manual selection |
-| --- | --- | ---: | --- |
-| WAV | `/music/HALF.WAV` | 508,792 (11.54 s) | `/music/TEST.WAV`, 882 Hz |
-| MP3 | `/music/HALF.MP3` | 506,740 (11.49 s) | `/music/TEST.MP3`, 882 Hz |
-
-1. Generate two seconds of stereo signed 16-bit PCM at 44.1 kHz. For
-   frame `i` starting at zero, put `round(10000 × sin(2π × f × i / 44100))`
-   in both channels. Use 441 Hz for HALF and 882 Hz for TEST. Save as
-   WAV and encode each with LAME 4.1, for example
-   `lame -t --noreplaygain -m s -b 128 HALF.WAV HALF.MP3`.
-2. Use disposable [FAT16 cards](../tests/firmware/music.ts) on slot 0,
-   read-only. In a local copy of `volume`, store each complete file
-   with its actual length and extension, omitting the WAV-specific
-   length assertion and separate header. Check each file alone first.
-   Then put TEST followed by HALF in the MUSIC directory, one format
-   per card. V1.0 found two files and showed HALF first.
-3. Start each run with a fresh copy of `factoryImage()`. Use
-   [`openPlayer`](../tests/firmware/factory.ts) and the
-   [native launch settings](../tests/firmware/native.ts) for
-   `audio: "turns"`, `psramMiB: 16` and `hostTimeoutSeconds: 90`.
-   Schedule ten B pulses at 10, 160, …, 1360 ms. Capture the title
-   before the pulses, at 3,600 ms and at 16,000 ms from scheduling
-   (8,000 ms for single files). End the run without more input.
-4. In fresh two-file runs repeat step 3, then swipe left with
-   `swipe(310, 180, -26, 0)`. Wait 1,200 ms, check the title, schedule
-   B at 10 and 160 ms and run another 5,200 ms. Require the TEST
-   title, its `Playing` path and its distinct tone together.
-
-In both formats the title stayed on HALF until the swipe. Each track
-matched its single-file stereo capture byte for byte from the first
-to the last nonzero frame. The WAV runs also matched the source PCM.
-For MP3, the dominant frequency in both channels and the mono recording
-was 441 Hz for HALF and 882 Hz for TEST. Measure a one-second window
-starting 2,000 frames after each track's first nonzero stereo frame.
-Adding ID3v2.3 title tags without re-encoding the MP3 audio removed the
-`Parse id3v2 failed` warnings and preserved the full two-track I²S
-stream byte for byte.
-
-The two-file runs that stopped after step 3 each contained 944,128
-stereo frames including startup. Count trailing zeros after the last
-nonzero stereo frame.
-The 256-frame buffers maintained [44.1 kHz cadence](#factory-playback-pause)
-through silence. Every mono sample matched the [speaker calculation](#factory-music-playback).
-The [GUITION ZIP demo](audio-clocks.md#reproduce) kept transmitting
-the last 4,800 frames in a loop. V1.0 sent zeros instead. These captures
-cannot explain why playback stopped, establish a general repeat policy
-or verify [physical audio clocks](audio-clocks.md).
-
-[music-rd]: https://www.guition.com/esp32s31-display-module-/f3-esp32s31-1-8-inch-knob-red
-[music-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test/main/test_audio.c#L343-L459
+[Separate WAV and MP3 runs](evidence/factory-playback.md#factory-repeat-with-wav-and-mp3)
+delivered stereo zeros at the expected cadence after the first track.
+Every recorded mono sample matched the mix calculated from I²S. These
+observations give no reason to change the codec model.
 
 ### Factory music playback
 
