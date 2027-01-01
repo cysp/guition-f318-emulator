@@ -90,6 +90,7 @@ physical F318 yet.
 ## Development
 
 - [Build the ESP-IDF and Rust examples, run tests or script the emulator](docs/verification.md)
+- [Debug a merged image with its matching ELF and GDB](docs/debugging.md)
 - [How the emulator works](docs/architecture.md)
 - [Board wiring](docs/hardware.md) and [display commands](docs/display.md)
 - [Factory screenshots and boot log](docs/evidence/README.md)

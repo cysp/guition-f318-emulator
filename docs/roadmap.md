@@ -2,15 +2,15 @@
 
 ## Before hardware arrives
 
-1. **Test source-level debugging.** Use a merged image built outside this
-   repository and its matching ELF file. With upstream tools, stop at a
-   breakpoint, inspect a peripheral operation, continue and restart. Record
-   what happens to host deadlines during a halt before adding debugger
-   controls to the viewer.
-2. **Retest Rust GPIO dispatch when upstream changes.** Check the
-   [S31 interrupt matrix](verification.md#rust-interrupt-control) with
-   unmodified firmware. Keep the timeout control until the handler runs
-   and the guest answers the next UART challenge without intervention.
+Use a [separate native session](debugging.md) for source-level debugging.
+Before adding viewer controls, define how to pause command submission,
+handle outstanding input and recover control after a halt. A timed-out
+turn can still reach the guest on resume.
+
+**Retest Rust GPIO dispatch when upstream changes.** Check the
+[S31 interrupt matrix](verification.md#rust-interrupt-control) with
+unmodified firmware. Keep the timeout control until the handler runs
+and the guest answers the next UART challenge without intervention.
 
 Add small, public diagnostic programs as individual drivers need them.
 
