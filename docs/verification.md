@@ -93,8 +93,8 @@ workflow skip CI. A documentation commit on a mixed pull request still
 triggers the checks because GitHub evaluates the entire diff.
 
 [ESP-IDF setup](../tools/idf.sh) checks the pinned revision and regenerates
-`build/diagnostic.sdkconfig` from tracked defaults. It leaves a local
-`sdkconfig` alone. Python package versions can vary within ESP-IDF’s
+`diagnostic.sdkconfig` in each build directory from project defaults. It
+leaves a local `sdkconfig` alone. Python package versions can vary within ESP-IDF’s
 constraints. [Rust guest setup](../tools/esp-hal.sh) verifies espflash and
 uses a separate lockfile from the Wasm parts.
 
@@ -128,6 +128,59 @@ release with zero contacts. The final command returns panel state on the
 control connection. For automation, the [test launcher](../tests/firmware/native.ts)
 runs [native scripts](https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#run-scripts)
 and collects serial output, PNGs and a bus trace in a temporary directory.
+
+## Flash isolation
+
+Run `npm run build`, `npm run guests` and then
+`node --test --test-name-pattern NVS tests/host/guest.test.ts`. The
+[host test](../tests/host/guest.test.ts) opens two sessions on the same
+`.local/nvs-build/merged-binary.bin`. This is ESP-IDF 6.1’s unmodified
+[nvs_rw_blob example][nvs] with its default 2 MiB flash header. Each boot
+appends one 32-bit tick value to `storage:array_data` and commits it.
+The values can repeat. Check the indices on UART0 for each boot.
+
+| Action | Session A entries | Session B entries |
+| --- | ---: | ---: |
+| Boot A, then reset its chip | 1 → 2 | — |
+| Boot B | 2 | 1 |
+| Software reset A, then chip reset B | 3 | 2 |
+| Restart A, then chip reset B | 1 | 3 |
+
+The test waits for the current boot’s completion line, checks the
+indices and compares the source image byte for byte after shutdown.
+[esp-emu keeps flash in memory across resets][flash]. Restart creates
+a new process from the session’s saved input. Neither action writes
+back to the source file.
+
+For an independent check, use the [native launch command](#native-control)
+with `--firmware .local/nvs-build/merged-binary.bin --console uart0`.
+On UART0 wait for `Blob operations completed.` in place of `@F1`. Then
+send `read-region 0x9000 0x6000 .local/boot1.nvs` from the control client
+with the emulator running in the repository root. Use a new filename
+after each `reset` or `reset --soft`. Run ESP-IDF’s parser in the
+activated ESP-IDF environment.
+
+```sh
+python .local/idf/components/nvs_flash/nvs_partition_tool/nvs_tool.py -d blobs .local/boot1.nvs
+```
+
+On Apple Silicon the parser reported 4, 8 and 12 bytes over three boots,
+then 4 after restart. The other session’s 24 KiB NVS partition stayed
+byte-identical across operations on its peer. Erasing the virtual NVS
+partition before reset lost the second entry. Copying A’s three-entry
+partition to B before its reset produced four entries instead of two.
+Starting a new process with A’s three entries preserved gave four
+instead of one. All three controls failed the same test and it passed
+after restoration.
+
+The example’s [unrelated float log][floats] reads two elements past
+the end of a two-element array. Ignore that line. A disposable build
+removing just the two extra arguments and format specifiers produced
+identical NVS bytes in six comparisons.
+
+[nvs]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/examples/storage/nvs/nvs_rw_blob/main/nvs_blob_example_main.c#L83-L133
+[floats]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/examples/storage/nvs/nvs_rw_blob/main/nvs_blob_example_main.c#L149-L155
+[flash]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#L145-L149
 
 ## WS2812 ring
 

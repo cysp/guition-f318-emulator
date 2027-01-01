@@ -46,9 +46,11 @@ Press **Ctrl+C** in the terminal to stop.
 | Trace an input | **Inputs** shows what you sent. **Board** shows the state of the virtual peripherals. |
 | Switch tabs | The first tab controls the device. **Pass control** cycles through the tabs in the order they connected. |
 
-**Reset chip** reboots the ESP32-S31 and keeps the virtual peripherals.
-**Restart** gives you fresh peripherals and a clean copy of the original
-image. Try **Restart** if the connection goes stale. Reload a disconnected tab.
+**Reset chip** reboots the ESP32-S31 and keeps the virtual peripherals
+and [flash writes](docs/verification.md#flash-isolation).
+**Restart** discards those writes, resets the peripherals and boots the
+image loaded when the session started. Try **Restart** if the connection
+goes stale. Reload a disconnected tab.
 
 If you turn the dial as soon as you see **Running**, the firmware may
 still be setting up its inputs. Give it a moment to finish booting.
