@@ -577,6 +577,91 @@ sectors 7–8 every time also preserved both original CRCs. The slot
 comparison tests controller and card selection. It cannot detect this
 disconnected clock configuration.
 
+#### Who controls CLK after teardown?
+
+**ESP-IDF 6.1 left the dedicated selector set. The virtual GPIO still
+worked.** On Apple Silicon, esp-emu 1.7.0 delivered GPIO24 pulses to a
+passive part with the selector both set and clear. The [S31 manual,
+§7.7.1][sd-trm] assigns GPIO20–25 as a group to the dedicated path
+when set. A successful virtual toggle cannot establish that a physical
+peripheral can reclaim GPIO24. Keep the board on slot 0. On GUITION’s
+`S31` and `PWR` sheets, U1 pin 32 (SDIO_CLK) connects to CARD1 pin 5
+via SDMMC_SCK. GPIO39 goes to FPC1 pin 14 on `CONN`, pin 18 on `P_CONN`.
+
+The [host setup][sd-ded] selects that group before slot initialisation.
+[Removing the slot][sd-remove] calls
+[`gpio_output_disable`][sd-oe] on CLK. This selects GPIO function 1
+and software output enable. [Deleting the controller after the last slot][sd-delete]
+[gates the bus clock][sd-gate] and [powers down memory][sd-hal].
+None clears the dedicated selector. Even a slot 1 probe therefore
+leaves a setting that affects the slot 0 group according to the manual.
+
+Both guests reproduced the [slot comparison](#can-the-same-pins-select-either-slot)
+and timed out with no card. All six cases followed the same sequence
+on the fixed CLK (GPIO24 for slot 0, GPIO39 for slot 1).
+These are first-boot register words in hex, except for the individual
+bits. The other clock's mux stayed at 0x0002 through deinit.
+
+| Stage | Dedicated bit | IO MUX | OUT_SEL_CFG | GPIO enable |
+| --- | ---: | ---: | ---: | ---: |
+| Before host init | 0 | 0002 | 100 | 0 |
+| After host init | 1 | 0002 | 100 | 0 |
+| Slot ready, then read or timeout | 1 | 4e02 | 100 | 0 |
+| After slot deinit and again after D3 reset | 1 | 1e02 | 500 | 0 |
+| Reset CLK | 1 | 1d02 | 500 | 0 |
+| Configure CLK as GPIO input/output with pull-up | 1 | 21f02 | 500 | 1 |
+
+Both [output words][sd-out] select signal 256. Bit 10 changes the
+enable source. Check ESP-IDF's [reservation mask][sd-mask] separately
+with `esp_gpio_is_reserved(1ULL << pin)` from
+`esp_private/esp_gpio_reserve.h` for each of GPIO20–25 and GPIO35–40.
+Only D3 (GPIO23 or GPIO38 respectively) was reserved at slot setup and
+teardown. The diagnostic’s [D3 reset](#replace-a-card-between-reads)
+cleared it. CLK was unreserved both before and after the read.
+Calling [`gpio_config`][sd-config] for GPIO output
+reserved it. Switching to input kept that reservation until pin reset.
+
+**Reproduce in emulation only.** In a disposable copy of
+[`probe_sdmmc`](../firmware/diagnostic/main/main.c), print snapshots
+at the stages above. Read `CNNT_PAD_CTRL.ctrl.sdio_pad_pin_ctrl_ded_sel`
+from `soc/cnnt_io_mux_struct.h` (bit 0 at 0x205883f4). For GPIO24/39
+read mux 0x20582060/0x2058209c, output 0x20583b54/0x20583b90 and
+enable bit 24/7 at 0x20583034/0x20583040 respectively.
+
+1. After D3 cleanup, exercise GPIO24 then GPIO39, one at a time.
+   Reset the pin, set its latch low and call `gpio_config` as above.
+   Write low for four ticks, then twice write high for three ticks
+   (GPIO24) or five (GPIO39) and low for four. Use `gpio_set_level`
+   and `vTaskDelay` with the diagnostic’s 1 kHz tick.
+2. Repeat the writes after each change. Use `gpio_set_direction` for
+   input only, then input/output. Clear only the dedicated bit, then
+   set it again. Finally reset the pin. The selector affects all six
+   pads, so these writes belong only in the isolated experiment.
+3. Rebuild for each [guest slot](#can-the-same-pins-select-either-slot).
+   Use card A read-only on each slot and omit `--sd` for the empty run.
+   Use the [native launcher](../tests/firmware/native.ts) with USB Serial/JTAG.
+   Filter `GpioLevel` by pin (the trace uses `part: "*"`).
+   Count high intervals within 0.1 ms of the requested
+   width. Each pin yielded **2, 0, 2, 2, 2** pulses across the five bursts.
+   The input-only interval stayed high. The writes alone produced no train.
+4. Repeat with a passive [Wasm part][sd-watch] claiming
+   `watches((1u64 << 24) | (1u64 << 39))`. Time rising to falling edges
+   in `on_pins`. All six runs reproduced the board-only traces' counts.
+   After `ready`, send Q, S and Z in order, waiting for `sync 81`,
+   `sync 83` and `sync 90`. S repeated the same CRC or timeout and
+   raised each count from 8 to 16 without a reservation warning.
+   Skipping just the GPIO24 re-enable in the matching slot 0 run
+   failed the first count check with 2 and 8. Restoring the byte-identical
+   guest passed with 8 and 8.
+
+[sd-oe]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_gpio/src/gpio.c#L217-L224
+[sd-delete]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L407-L421
+[sd-gate]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L847-L858
+[sd-hal]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/sdmmc_hal.c#L20-L24
+[sd-mask]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hw_support/esp_gpio_reserve.c#L13-L28
+[sd-config]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_gpio/src/gpio.c#L381-L405
+[sd-out]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/gpio_reg.h#L17026-L17064
+[sd-watch]: https://github.com/espressif/esp-emulator/blob/b6a3fa9c29d4c1f4ae53bf5849239dbc34f92b08/esp-part/src/lib.rs#L87-L100
 [sd-func]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1177-L1183
 [sd-ded]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L110-L113
 [sd-trm]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=347
@@ -585,7 +670,7 @@ disconnected clock configuration.
 [sd-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L122-L147
 [sd-release]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/src/sdmmc_host.c#L155-L170
 [sd-d3]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1376-L1395
-[sd-remove]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L377-L405
+[sd-remove]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L374-L405
 [sd-reset]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_gpio/src/gpio.c#L496-L515
 [sd-control]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [bm]: https://github.com/espressif/esp-board-manager/blob/a00b85b22c28831693529a6af01a1f842529ae3b/esp_board_manager/devices/dev_fs_fat/dev_fs_fat_sub_sdmmc.c#L55-L89
