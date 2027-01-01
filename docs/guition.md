@@ -2,9 +2,10 @@
 
 The [published example][example] booted unchanged on Apple Silicon with
 esp-emu 1.7.0. Display and touch worked. The first failure was mounting
-the card on the emulator’s default slot 0. The speaker test reported
-completion even though no data reached the codec. Keep the [board wiring](hardware.md)
-and slot 0 until measurements resolve the discrepancies.
+the card on slot 0, the [F318 host’s explicit setting](../host/session.ts).
+The speaker test reported completion even though no I²S frames reached
+the codec. Keep the [board wiring](hardware.md) and slot 0 until
+measurements resolve the discrepancies.
 
 ## Reproduce
 
@@ -37,15 +38,42 @@ image as a control. This build's SHA-256 was
 `94d58cb6e9cdb9a6af19b3f55bce3dd596d0a0d1f5323f0cec0feb44539c4574`.
 Build metadata can change the digest.
 
-Use [native control](verification.md#native-control) with a fresh copy of
-that image, `--console uart0`, the same assembled board and `--cosim-log trace.jsonl`.
-For each test start a new process, wait 2,300 virtual ms, press at X=181
-and the Y below for 175 ms, then release. Compare the guest log with
-`part display screenshot result.png` and the trace. Keep the generated
-files local. Generated C files live under `components/gen_bmgr_codes`.
-For each comparison edit just the indicated setting in a disposable build, run
-`idf.py --preview merge-bin`, then restore. Rebuilding after restoration
-reproduced the original image byte for byte.
+Use a fresh process and working directory for each [native script][scripts].
+This example taps the speaker test at (181,245) after 2,300 virtual ms,
+releases after 175 ms and captures the result 6,900 ms later. Adapt the
+coordinates, delays and captures for the other tests below.
+
+```sh
+root=$PWD
+run=$(mktemp -d "$root/.local/guition.XXXXXX")
+cp .local/guition.bin "$run/flash.bin"
+cat >"$run/steps.json" <<'JSON'
+{"name":"speaker","steps":[
+  {"delay":"2300ms"},{"control":"part touch input down:181,245"},
+  {"delay":"175ms"},{"control":"part touch input up"},
+  {"delay":"6900ms"},{"control":"part display screenshot result.png"}
+]}
+JSON
+(
+  cd "$run"
+  RUST_LOG=warn ESP_EMU_DISABLE_AUTOUPDATES=1 "$root/dist/esp-emu" --chip esp32s31 \
+    --firmware flash.bin --console uart0 --cosim-board "$root/dist/board/board.json" \
+    --sd "$root/dist/resources/card.img,ro,slot=0" --net user,restrict=yes \
+    --log-color never --timeout 90s --script steps.json --cosim-log trace.jsonl \
+    --cosim-log-filter BusRequest,BusReply,GpioLevel,I2sFormat,I2sOut \
+    --part-wav codec=speaker.wav >guest.log 2>emulator.log
+)
+```
+
+Check for `Script: completed` in `$run/emulator.log` before interpreting
+the output. The timeout uses wall time. A truncated run can leave an
+empty WAV. Compare the logs, trace, screenshot and WAV under `$run`. For each
+variant change just the indicated setting in a disposable checkout.
+Generated C files live in `$project/components/gen_bmgr_codes`.
+Run `(cd "$project" && idf.py --preview merge-bin)` and use
+`cp "$project/build/merged-binary.bin" "$run/flash.bin"` in place of
+the control copy above. Restore the edits and rebuild before the next
+comparison. The restored image matched the original byte for byte.
 
 ## Display and touch
 
@@ -55,11 +83,22 @@ order. All 129,600 pixels matched in each frame.
 
 **Touch test (Y=140).** [Board Manager][touch] shifts the generated
 8-bit address 0x2A right once. I²C0 probed 0x15 and read 181 from 0xA7.
-Pressing (261,151) and moving to (152,267) returned `01 01 05 00 97`
-and `01 00 98 01 0b` from register 2. Both positions turned white.
+Wait 350 ms after release, press at (261,151), move to (152,267) and
+release, holding each position for 175 ms. Register 2 returned
+`01 01 05 00 97` then `01 00 98 01 0b`. Both positions were white
+260 ms after release.
 Changing only `i2c_addr` in `gen_board_device_config.c` to 0x15
 triggered the odd-address check before any touch request. The menu
 showed “Touch initialization failed”. Restoring 0x2A restored touch.
+
+**SPI routing.** The generated data pins were 14–17. The trace reported
+[D0 on GPIO11](display.md#spi-routing) before touch setup and GPIO14
+afterwards. All 1,017 quad writes in the touch run reported D3 on GPIO9.
+Changing only `.rst_gpio_num` from −1 to 9 in `gen_board_device_config.c`
+put touch reset on that pad. All 1,017 then reported D3 on GPIO17 with
+an identical final image. GPIO9 can also select [SPI2 HOLD directly][hold].
+These are emulator reports. Sheet `PWR` routes touch reset to FPC2 pin 2
+and D3 to pin 13.
 
 ## SD card
 
@@ -75,7 +114,7 @@ JS
 ```
 
 Change only `.slot` in `gen_board_device_config.c`. Repeat each image
-with `--sd .local/music.img,ro,slot=0` and then `slot=1`. At 1,300 ms
+with `--sd "$root/.local/music.img,ro,slot=0"` and then `slot=1`. At 1,300 ms
 after release both the menu and serial output distinguished the outcomes.
 
 | Guest setting | Card on 0 | Card on 1 |
@@ -83,6 +122,8 @@ after release both the menu and serial output distinguished the outcomes.
 | Published slot 1 | OCR timeout 0x107 | One directory, MUSIC |
 | Slot 0 | One directory, MUSIC | OCR timeout 0x107 |
 
+With [no slot argument][attachment], esp-emu followed the published
+guest and showed MUSIC. Omitting the slot can hide the discrepancy.
 Even successful mounts first logged a missing device handle before
 initialisation. The guest printed CLK=24, CMD=25, D0–D3=20–23 and width=4.
 Those settings alone cannot establish [which pads the driver selected](verification.md#can-the-same-pins-select-either-slot).
@@ -90,12 +131,12 @@ Those settings alone cannot establish [which pads the driver selected](verificat
 ## Speaker
 
 **Speaker test (Y=245).** Wait 6,900 ms after release. Compare
-`--part-wav codec=speaker.wav` and a separate run with
-`--i2s-instance 0 --i2s-wav raw.wav`. To include PCM in the trace add
-`--cosim-log-filter BusRequest,BusReply,GpioLevel,I2sFormat,I2sOut`.
+`--part-wav codec=speaker.wav` with a separate run replacing that option
+with `--i2s-instance 0 --i2s-wav raw.wav`.
 
-- The published pin map transmitted on GPIO47. Raw I²S contained the
-  whole [bundled tone][audio] but the codec received zero frames.
+- The guest configured GPIO47 for DOUT and GPIO45 for DIN. Raw I²S0
+  contained the whole [bundled tone][audio] but the codec listening
+  on GPIO45 received zero frames.
 - Swapping DOUT/DIN to 45/47 in both directions in
   `gen_board_periph_config.c` delivered the same 255,360 stereo frames
   as the original raw recording. Starting at frame 1,440, each of the
@@ -138,6 +179,9 @@ The generated ADC2 channel 1 configuration failed with
 succeeded. Restoring 12 dB reproduced the failure. See the [divider
 diagnostic](verification.md#adc) for voltage checks.
 
+[hold]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/io_mux_reg.h#L192-L193
+[scripts]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#run-scripts
+[attachment]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/CLI.md#L295-L300
 [example]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test/README_EN.md
 [touch]: https://github.com/espressif/esp-board-manager/blob/a00b85b22c28831693529a6af01a1f842529ae3b/esp_board_manager/devices/dev_lcd_touch/dev_lcd_touch_sub_i2c.c#L60-L89
 [audio]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test/main/test_audio.c

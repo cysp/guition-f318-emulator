@@ -63,7 +63,9 @@ and the board, state the tolerances and keep physical measurements separate
 from the [emulator captures](evidence/README.md).
 
 - **Display** — check [SPI2 D on GPIO11 and GPIO14](display.md#spi-routing)
-  before and after touch bus setup with a hardware-safe guest. Probe
+  before and after touch bus setup with a hardware-safe guest. Compare
+  [D3 on GPIO17 with touch reset on GPIO9](guition.md#display-and-touch)
+  during quad writes, before and after configuring reset. Probe
   GPIO13 and SCK with controller CS0 alone and with all CS outputs
   enabled internally, routing only CS0 to a pad. Compare the waveforms
   with GPIO-driven CS and verify whether the panel updates. Use an
