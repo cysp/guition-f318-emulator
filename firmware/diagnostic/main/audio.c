@@ -88,7 +88,103 @@ static void play(i2s_chan_handle_t tx) {
   vTaskDelay(pdMS_TO_TICKS(24));
 }
 
-void probe_audio(void) {
+static void burst(i2s_chan_handle_t tx, int bits) {
+  static const int32_t pattern[][2] = {
+      {0x1234cdef, 0},          {0, -0x23451234}, {0x1234cdef, -0x1234cdef},
+      {0x1234cdef, 0x1234cdef}, {-1, -1},         {INT32_MAX, INT32_MIN},
+      {0x1c000, 0x2c000},       {0x4000, 0xe000},
+  };
+  static int32_t pcm[64][2];
+  static int16_t narrow[64][2];
+  for (int i = 0; i < 64; i++)
+    for (int ch = 0; ch < 2; ch++) {
+      pcm[i][ch] = pattern[i % 8][ch];
+      narrow[i][ch] = pcm[i][ch] >> 16;
+    }
+  const void *data = bits == 16 ? (void *)narrow : (void *)pcm;
+  size_t size = bits == 16 ? sizeof(narrow) : sizeof(pcm);
+  size_t bytes;
+  ESP_ERROR_CHECK(i2s_channel_write(tx, data, size, &bytes, 100));
+  if (bytes != size)
+    abort();
+  printf("TX conf=%08x conf1=%08x bytes=%u crc=%08" PRIx32 "\n",
+         (unsigned)REG_READ(I2S_TX_CONF_REG(0)),
+         (unsigned)REG_READ(I2S_TX_CONF1_REG(0)), (unsigned)bytes,
+         esp_rom_crc32_le(0, data, size));
+  vTaskDelay(pdMS_TO_TICKS(24));
+}
+
+static void transmit(i2c_master_dev_handle_t codec,
+                     const i2s_chan_config_t *chan, i2s_std_config_t std,
+                     int pa, int bits, int slot) {
+  std.gpio_cfg.din = I2S_GPIO_UNUSED;
+  std.slot_cfg.data_bit_width = bits;
+  std.slot_cfg.slot_bit_width = slot;
+  std.slot_cfg.ws_width = slot;
+  i2s_chan_handle_t tx;
+  ESP_ERROR_CHECK(i2s_new_channel(chan, &tx, NULL));
+  ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx, &std));
+  ESP_ERROR_CHECK(i2s_channel_enable(tx));
+  put(codec, 0x40, 0x60);
+  burst(tx, bits);
+  put(codec, 0x40, 0x80);
+  burst(tx, bits);
+  if (bits == 32) {
+    put(codec, 0x46, 0xe7); // DAC1 +20 dB
+    burst(tx, bits);
+    put(codec, 0x43, 0x40); // Link DAC2 to DAC1
+    burst(tx, bits);
+    put(codec, 0x40, 0x81); // Mute DAC2
+    burst(tx, bits);
+    put(codec, 0x40, 0x80);
+    put(codec, 0x43, 0);
+    put(codec, 0x46, 0xbf);
+    ESP_ERROR_CHECK(gpio_set_level(pa, 0));
+    burst(tx, bits);
+    ESP_ERROR_CHECK(gpio_set_level(pa, 1));
+    burst(tx, bits);
+  }
+  ESP_ERROR_CHECK(i2s_channel_disable(tx));
+  ESP_ERROR_CHECK(i2s_del_channel(tx));
+}
+
+static void duplex(i2c_master_dev_handle_t codec, const i2s_chan_config_t *chan,
+                   i2s_std_config_t std, int pa) {
+  i2s_chan_handle_t tx, rx;
+  ESP_ERROR_CHECK(i2s_new_channel(chan, &tx, &rx));
+  ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx, &std));
+  ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx, &std));
+  ESP_ERROR_CHECK(i2s_channel_enable(tx));
+  ESP_ERROR_CHECK(i2s_channel_enable(rx));
+  capture(rx);
+  put(codec, 0x23, 0x10); // Copy ADC1 to the second slot.
+  capture(rx);
+  put(codec, 0x23, 0);
+  put(codec, 0x20, 0x62); // ADC1 muted
+  put(codec, 0x28, 0x97); // ADC2 -20 dB
+  capture(rx);
+
+  ESP_ERROR_CHECK(gpio_set_level(pa, 1));
+  play(tx);
+  put(codec, 0x40, 0x62); // DAC1 muted
+  play(tx);
+  put(codec, 0x40, 0x60);
+  put(codec, 0x47, 0x97); // DAC2 -20 dB
+  play(tx);
+  put(codec, 0x47, 0xbf);
+  ESP_ERROR_CHECK(gpio_set_level(pa, 0));
+  play(tx);
+  ESP_ERROR_CHECK(gpio_set_level(pa, 1));
+  play(tx);
+  ESP_ERROR_CHECK(gpio_set_level(pa, 0));
+  ESP_ERROR_CHECK(i2s_channel_disable(rx));
+  ESP_ERROR_CHECK(i2s_channel_disable(tx));
+  ESP_ERROR_CHECK(i2s_del_channel(rx));
+  ESP_ERROR_CHECK(i2s_del_channel(tx));
+  wide_slots(codec, chan, std);
+}
+
+void probe_audio(bool playback_only) {
   const int pa = 49;
   ESP_ERROR_CHECK(gpio_set_direction(pa, GPIO_MODE_OUTPUT));
   ESP_ERROR_CHECK(gpio_set_level(pa, 0));
@@ -122,13 +218,11 @@ void probe_audio(void) {
   put(codec, 0x47, 0xbf);
   put(codec, 0x00, 1);
 
-  i2s_chan_handle_t tx, rx;
   i2s_chan_config_t chan =
       I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   chan.dma_desc_num = 3;
   chan.dma_frame_num = 64;
   chan.auto_clear = true;
-  ESP_ERROR_CHECK(i2s_new_channel(&chan, &tx, &rx));
   i2s_std_config_t std = {.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(16000),
                           .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
                               I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
@@ -137,36 +231,15 @@ void probe_audio(void) {
                                        .ws = 46,
                                        .dout = 45,
                                        .din = 47}};
-  ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx, &std));
-  ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx, &std));
-  ESP_ERROR_CHECK(i2s_channel_enable(tx));
-  ESP_ERROR_CHECK(i2s_channel_enable(rx));
-  capture(rx);
-  put(codec, 0x23, 0x10); // Copy ADC1 to the second slot.
-  capture(rx);
-  put(codec, 0x23, 0);
-  put(codec, 0x20, 0x62); // ADC1 muted
-  put(codec, 0x28, 0x97); // ADC2 -20 dB
-  capture(rx);
-
-  ESP_ERROR_CHECK(gpio_set_level(pa, 1));
-  play(tx);
-  put(codec, 0x40, 0x62); // DAC1 muted
-  play(tx);
-  put(codec, 0x40, 0x60);
-  put(codec, 0x47, 0x97); // DAC2 -20 dB
-  play(tx);
-  put(codec, 0x47, 0xbf);
-  ESP_ERROR_CHECK(gpio_set_level(pa, 0));
-  play(tx);
-  ESP_ERROR_CHECK(gpio_set_level(pa, 1));
-  play(tx);
-  ESP_ERROR_CHECK(gpio_set_level(pa, 0));
-  ESP_ERROR_CHECK(i2s_channel_disable(rx));
-  ESP_ERROR_CHECK(i2s_channel_disable(tx));
-  ESP_ERROR_CHECK(i2s_del_channel(rx));
-  ESP_ERROR_CHECK(i2s_del_channel(tx));
-  wide_slots(codec, &chan, std);
+  if (playback_only) {
+    ESP_ERROR_CHECK(gpio_set_level(pa, 1));
+    transmit(codec, &chan, std, pa, 16, 16);
+    transmit(codec, &chan, std, pa, 16, 32);
+    transmit(codec, &chan, std, pa, 32, 32);
+    ESP_ERROR_CHECK(gpio_set_level(pa, 0));
+  } else {
+    duplex(codec, &chan, std, pa);
+  }
   ESP_ERROR_CHECK(i2c_master_bus_rm_device(codec));
   ESP_ERROR_CHECK(i2c_del_master_bus(bus));
 }

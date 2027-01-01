@@ -171,7 +171,7 @@ export function run(
   };
 }
 
-export function recording(trace: Trace, wav: Buffer, rate: number) {
+export function monoSamples(wav: Buffer, rate: number) {
   // esp-emu writes a PCM WAV with a 16-byte fmt chunk and mono s16le samples.
   assert.equal(wav.toString("ascii", 0, 4), "RIFF");
   assert.equal(wav.toString("ascii", 8, 16), "WAVEfmt ");
@@ -184,6 +184,11 @@ export function recording(trace: Trace, wav: Buffer, rate: number) {
   const speaker = wav.subarray(44);
   assert.equal(speaker.length, wav.readUInt32LE(40));
 
+  return speaker;
+}
+
+export function recording(trace: Trace, wav: Buffer, rate: number) {
+  const speaker = monoSamples(wav, rate);
   const wire = Buffer.concat(
     trace.flatMap(({ part, msg }) =>
       part === "codec" && msg.I2sOut ? [Buffer.from(msg.I2sOut.pcm)] : [],

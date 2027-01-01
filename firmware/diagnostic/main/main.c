@@ -339,8 +339,8 @@ void app_main(void) {
     uint8_t b;
     int n = usb_serial_jtag_read_bytes(&b, 1, 1);
     if (n == 1) {
-      if (b == 'A')
-        probe_audio();
+      if (b == 'A' || b == 'T')
+        probe_audio(b == 'T');
       if (b == 'S')
         probe_sdmmc();
       if (b == 'V')

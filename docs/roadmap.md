@@ -14,21 +14,16 @@ behaviour to the guest.
 
 ## Before hardware arrives
 
-### Next experiment — I²S playback in 32-bit slots
+### Next experiment — ES8389 DAC source selection
 
-[Microphone capture](verification.md#capture-in-32-bit-slots) established
-that the receive container can be narrower than the slot. Check the
-other direction independently. The [speaker model](hardware.md#speaker-and-headphones)
-accepts only 16-bit stereo. The [GUITION speaker probe](guition.md#speaker)
-used 16-bit data in 32-bit slots.
-
-Keep the [16-bit diagnostic](verification.md#es8389) as a control.
-Vary TX data width, slot width and ES8389 DAC word length separately.
-Send different signed values in each channel with distinguishable high
-and low halves. Compare the guest buffer and TX registers with
-`I2sFormat`, `I2sOut` and the expected mono mix. Locate any loss of
-precision before changing playback. Check mute, GPIO49 shutdown and
-recovery as well as active output.
+The [playback probe](verification.md#playback-in-32-bit-slots) can
+distinguish left and right contributions to the mono speaker. The
+[codec](hardware.md#codec-controls) currently ignores register 0x44.
+Check each channel copy bit separately (ES8389 Rev 1.0, p. 27, bits
+5 and 4) with unequal signals and unity gain. Verify acknowledged
+writes, unchanged stereo TX, the predicted mono output and restoration.
+Keep mixing and the order of gain, mute and routing separate where the
+datasheet leaves them unclear.
 
 ### Revisit when prerequisites change
 
@@ -119,7 +114,8 @@ the [emulator captures](evidence/README.md).
   in-phase and opposite-phase samples. Record I²S, check each headphone
   channel against its source and compare the speaker output with the
   [expected mono mix](hardware.md#speaker-and-headphones).
-  Check GPIO49 shutdown at U11 CTRL and verify CN3 switching. Measure
+  Repeat the [TX width matrix](verification.md#playback-in-32-bit-slots)
+  and compare low-bit changes at fixed gain. Check GPIO49 shutdown at U11 CTRL and verify CN3 switching. Measure
   attenuation and cancellation before drawing conclusions about loudness.
 - **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).
   With battery power and then USB, measure BAT+, VCC_OUT and BAT_ADC

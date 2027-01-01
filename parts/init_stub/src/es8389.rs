@@ -19,11 +19,11 @@ pub struct Codec {
 fn active(regs: &[u8], port: usize, ch: usize) -> bool {
     // Shared reset, clock and direction-specific reset bits in register 0.
     let reset = if port == 0x20 { 0xf4 } else { 0xea };
-    // Normal-polarity I²S, 16-bit words on either port or 32-bit ADC words.
+    // Normal-polarity I²S, 16- or 32-bit words.
     let format = regs[port] & 0xfc;
     regs[0xf3] & 0xc1 == 0
         && regs[0] & reset == 0
-        && (format == 0x60 || (port == 0x20 && format == 0x80))
+        && matches!(format, 0x60 | 0x80)
         && regs[port] & (2 >> ch) == 0
 }
 
@@ -100,14 +100,14 @@ impl Codec {
 
     pub fn format(&mut self, fmt: &I2sFormat, now: u64) {
         self.advance(now);
-        let frame = audio::Frame::of(fmt).filter(|f| f.slots == 2);
+        let frame = audio::Frame::of(fmt).filter(|f| f.slots == 2 && matches!(f.width, 2 | 4));
         if fmt.receive {
-            self.record = frame.filter(|f| matches!(f.width, 2 | 4));
+            self.record = frame;
             self.start_ns = now;
             self.sent = 0;
         } else {
-            let frame = frame.filter(|f| f.width == 2);
-            if self.play != frame {
+            // Already mixed mono samples depend only on the output rate.
+            if self.play.map(|f| f.rate_hz) != frame.map(|f| f.rate_hz) {
                 self.speaker.clear();
             }
             self.play = frame;
@@ -128,9 +128,17 @@ impl Codec {
             let index = if regs[0x43] & 0x40 != 0 { 0 } else { ch };
             volume(regs[0x46 + index])
         });
+        // Frame::read left-aligns each container. A 16-bit DAC word
+        // discards the low half. Otherwise keep it through digital gain.
+        let mask = if regs[0x40] & 0xe0 == 0x60 {
+            !0xffff
+        } else {
+            -1
+        };
         // CN3 empty. R55/R56 give the two DAC outputs equal weight.
         for pair in bytes.chunks_exact(frame.bytes()) {
-            let [l, r] = [0, 1].map(|ch| sample(f64::from(frame.read(pair, ch) >> 16) * gains[ch]));
+            let [l, r] = [0, 1]
+                .map(|ch| sample(f64::from(frame.read(pair, ch) & mask) / 65536.0 * gains[ch]));
             self.speaker
                 .push_back(((i32::from(l) + i32::from(r)) / 2) as i16);
         }
