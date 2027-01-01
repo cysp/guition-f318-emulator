@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import { checkMenu, factoryImage, openMenu, playMusic, tap, turn } from "./factory.ts";
+import { checkMenu, factoryImage, hash, openMenu, playMusic, tap, turn } from "./factory.ts";
 import { musicCard, speakerSample } from "./music.ts";
 import { recording, checkCodecFormats, delay, snap, wait, run, i2c, type Trace } from "./native.ts";
 import { region, reference } from "./references.ts";
-
-const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 function contacts(trace: Trace) {
   const [probe, id, ...samples] = i2c(trace, "touch", 0, 0x15);
@@ -70,7 +67,7 @@ void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
     turn("a"),
     delay(400),
     snap("decrease"),
-    ...["b", "b", "a", "a"].map(turn),
+    ...(["b", "b", "a", "a"] as const).map(turn),
     delay(800),
     snap("end"),
     ...tap(125),

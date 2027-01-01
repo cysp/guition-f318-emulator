@@ -80,7 +80,7 @@ function sdCardArgs(cwd: string, card?: Buffer | null, replacement?: Buffer) {
 
 const audioFilters = {
   controls: "BusRequest,BusReply,GpioLevel,I2sFormat,I2sOut",
-  samples: "PulseDrive,I2sFormat,I2sOut",
+  turns: "PulseDrive,I2sFormat,I2sOut",
 };
 
 function audioArgs(audio?: keyof typeof audioFilters) {
@@ -99,7 +99,7 @@ export function run(
     console?: "usb-jtag" | "uart0";
     audio?: keyof typeof audioFilters;
     psramMiB?: 8 | 16 | 32;
-    timeoutMs?: number;
+    hostTimeoutMs?: number;
     failure?: RegExp;
   } = {},
 ) {
@@ -136,7 +136,7 @@ export function run(
     {
       cwd,
       encoding: "utf8",
-      timeout: firmware === null ? 5000 : (options.timeoutMs ?? 35000),
+      timeout: firmware === null ? 5000 : (options.hostTimeoutMs ?? 35000),
       killSignal: "SIGKILL",
       env: { ...process.env, ESP_EMU_DISABLE_AUTOUPDATES: "1", RUST_LOG: "warn" },
     },

@@ -6,31 +6,36 @@ import { musicCard, speakerSample } from "./music.ts";
 import { checkCodecFormats, delay, recording, run, snap, type Trace } from "./native.ts";
 import { reference, region } from "./references.ts";
 
-function turnOffsets(trace: Trace) {
-  const turns = [];
+function playbackBoundaries(trace: Trace) {
+  const boundaries = [];
+  let turns = 0;
   let frames = 0;
   for (const { part, msg } of trace) {
     if (part === "codec" && msg.I2sOut) frames += msg.I2sOut.pcm.length / 4;
     if (part === "dial" && msg.PulseDrive) {
       assert.deepEqual(msg.PulseDrive, { pin: 2, first_level: false, widths_ns: [75000000] });
-      turns.push(frames);
+      turns++;
+      if (turns <= 4) boundaries.push(frames);
+      else assert.equal(boundaries.length, 5, "expected swipe before clock turn");
     }
+    // End the last playback window at the start of the return swipe.
+    if (part === "touch" && msg.PulseDrive && boundaries.length === 4) boundaries.push(frames);
   }
-  assert.equal(turns.length, 5); // Four music turns, then one on the clock.
-  return turns;
+  assert.equal(turns, 5); // Four music turns, then one on the clock.
+  return boundaries;
 }
 
 function checkPlayback(trace: Trace, wav: Buffer, pcm: Buffer) {
   checkCodecFormats(trace, 44100);
   const { wire, speaker } = recording(trace, wav, 44100);
-  const turns = turnOffsets(trace);
+  const boundaries = playbackBoundaries(trace);
 
   // Every fixture frame has at least one nonzero channel. The mono mix
   // alone cannot delimit playback because opposite channels cancel.
   let source = 0;
   const lengths = [];
-  for (const [i, start] of [0, ...turns].entries()) {
-    const end = turns[i] ?? wire.length / 4;
+  for (const [i, start] of [0, ...boundaries].entries()) {
+    const end = boundaries[i] ?? wire.length / 4;
     let length = 0;
     let finished = false;
     for (let frame = start; frame < end; frame++) {
@@ -63,18 +68,19 @@ function checkPlayback(trace: Trace, wav: Buffer, pcm: Buffer) {
 for (const psramMiB of [8, 16, 32] as const) {
   void test(`factory media with ${psramMiB} MiB PSRAM`, (t) => {
     const { card, pcm } = musicCard();
+    const interval = delay(3300);
     const { stdout, trace, speaker, pixels } = run(
       t,
       factoryImage(),
       [
         ...playMusic,
-        delay(3300),
+        interval,
         turn("b"),
-        delay(3300),
+        interval,
         turn("b"),
-        delay(3300),
+        interval,
         turn("b"),
-        delay(3300),
+        interval,
         ...swipeUp,
         snap("returned"),
         ...tap(180, 40),
@@ -83,15 +89,21 @@ for (const psramMiB of [8, 16, 32] as const) {
         delay(800),
         snap("next"),
       ],
-      { card, psramMiB, audio: "samples", timeoutMs: 90000 },
+      { card, psramMiB, audio: "turns", hostTimeoutMs: 90000 },
     );
+
     assert.equal(stdout.split("BOOT_FINISHED").length - 1, 1);
     assert(stdout.includes(`Found ${psramMiB}MB PSRAM device`));
     assert.match(stdout, /SPI SRAM memory test OK/);
-    assert.doesNotMatch(stdout, /out of memory|ESP_ERR_NO_MEM|alloc.*fail|fail.*alloc/i);
+    assert.doesNotMatch(
+      stdout,
+      /out of memory|ESP_ERR_NO_MEM|\bno mem(?:ory)?\b|not enough memory|alloc.*fail|fail.*(?:alloc|create ringbuffer)/i,
+    );
     assert.equal(stdout.split(playing).length - 1, 2);
+
     const lengths = checkPlayback(trace, speaker(), pcm);
     t.diagnostic("frames per turn " + lengths.join(", "));
+
     checkMenu(pixels("returned"), "music");
     assert(region(pixels("next"), 4).equals(reference("start")), "25-minute timer");
   });

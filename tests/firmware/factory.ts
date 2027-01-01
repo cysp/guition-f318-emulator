@@ -4,16 +4,19 @@ import { readFileSync } from "node:fs";
 
 import { cmd, delay, wait } from "./native.ts";
 
+export const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
 export function factoryImage() {
   const image = ".local/factory.bin";
   assert.equal(
-    createHash("sha256").update(readFileSync(image)).digest("hex"),
+    hash(readFileSync(image)),
     "06ea060e3bdc13fb0d24d276c26ba07de89e2e52dfe32b8f6859d406bafbfe6f",
   );
   return image;
 }
 
-export const turn = (pin: string) => cmd("part dial input " + pin);
+export const turn = (direction: "a" | "b") => cmd("part dial input " + direction);
+
 export const tap = (x: number, y = 75) => [
   cmd("part touch input down:" + x + "," + y),
   delay(143),
@@ -56,7 +59,7 @@ export function checkMenu(data: Buffer, selected: "clock" | "music") {
     for (let j = y; j < y + h; j++)
       icons.push(data.subarray((j * 360 + x) * 4, (j * 360 + x + n) * 4));
   assert.equal(
-    createHash("sha256").update(Buffer.concat(icons)).digest("hex"),
+    hash(Buffer.concat(icons)),
     selected === "music"
       ? "99da25adfd32dc11352a0a995da742b63401a2160cfe89590aaed0365322f31f"
       : "d1ccfd1c4f30d3fb1da6805430268f372d35a4c298ec26af9b451ed8ffd5db95",
