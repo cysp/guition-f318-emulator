@@ -146,16 +146,15 @@ impl Device for Touch {
     }
 
     fn poll(&mut self, now: u64) -> Option<EmulatorMessage> {
-        if self.held {
-            return None;
+        let last = std::mem::replace(&mut self.last, now);
+        if now < last {
+            self.low_until = 0;
+            self.scanned = false;
         }
         // Use the current period for both timestamps so changing it doesn't
         // generate a scan by itself or leave an old deadline in force.
         let period = u64::from(self.config.period) * 10_000_000;
-        let last = std::mem::replace(&mut self.last, now);
-        if now < last {
-            self.low_until = 0;
-        } else if self.scanned && now / period == last / period {
+        if self.held || (self.scanned && now / period == last / period) {
             return None;
         }
         self.scanned = true;
@@ -257,8 +256,9 @@ mod tests {
         assert_eq!(pulse_width(&mut t, 30_000_000), 1_000_000);
 
         t.on_pins(0, 30_100_000);
+        assert!(t.poll(0).is_none());
         t.on_pins(512, 30_200_000);
-        assert_eq!(pulse_width(&mut t, 0), 1_000_000);
+        assert_eq!(pulse_width(&mut t, 30_200_000), 1_000_000);
     }
 
     #[test]
