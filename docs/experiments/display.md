@@ -1,5 +1,75 @@
 # Display routing and pixel controls
 
+## Resolution and addressing
+
+These observations use esp-emu 1.7.0 on Apple Silicon. For the
+[controller rules](../hardware/display.md#addressing-and-reset), distinguish
+the host write window, the RAM addresses, the square preview and the
+physical glass.
+
+### Unmodified guests
+
+Log `BusRequest,GpioLevel` for the [factory clock and first B turn](factory.md#factory-psram)
+and [GUITION screen colours](guition.md#display-and-touch). Group display
+SPI requests until CS releases. Decode the four header bytes before
+interpreting the payload. Both images selected RGB565 and wrote MADCTL
+zero. Both sent F0/F1 = 01/01 before D0–D2 = 91 68 68, then F0/F3 =
+10/10 before D0–D2 = 10 47 56. Reading the last three values without
+their page would mistake gate driver settings for resolution.
+
+| Run | RAMWR windows | Independent image check |
+| --- | --- | --- |
+| V1.0 | 19 full windows of 259,200 bytes | Clock and timer regions matched the preserved references |
+| GUITION | Seven full and five partial windows | All 129,600 pixels in each of red, green, blue, white and black matched |
+
+Neither run used RAMWRC or addressed beyond 359. The ESP-IDF and Rust
+diagnostics draw the initial pair without programming resolution.
+These results cannot determine whether MY on the fitted panel maps
+row zero to 359 or 389.
+
+### Asymmetric window probe
+
+Use a temporary [ESP-IDF diagnostic](../../firmware/diagnostic/main/main.c)
+with a serial G handler. Use the same quad path for 0x3C as for 0x2C.
+Rebuild and run a [native script](../verification.md#native-control)
+with USB Serial/JTAG. After `ready`, send one G per step below, wait for
+`sync 71` and capture the complete square after each. Keep prior pixels.
+
+1. On the first G replay the Command2 and GIP groups, closing the first with
+   F1/F0 = 10/00 and the second with F3/F0 = 01/00. For eight successive
+   G commands set MADCTL to 00, 20, 40, 60, 80, A0, C0 and E0 hex.
+   Set columns 101–103 and rows 141–142 each time. Send red and green
+   with RAMWR, then blue, white, yellow and cyan with RAMWRC (pp. 191–192). For the
+   first red pixel, Fig. 28 (p. 120) predicts (101,141), (141,101),
+   (258,141), (218,101), (101,248), (141,288), (258,248) and (218,288)
+   in full RAM. The second row begins with white.
+2. On the ninth G, clear MADCTL. At X=9 write red, blue and green to
+   rows 359, 360 and 389. Only red appeared. Set MY and at X=10 write
+   red, green, blue and white to rows 0, 29, 30 and 389. Blue appeared
+   at 359 and white at 0. The [part tests](../../parts/st77916/src/tests.rs)
+   also check hidden RAM, dirty rows and the window after pin reset.
+3. End that step with MADCTL = 0x60. On G ten use SWRESET. On G eleven
+   pulse GPIO18 low for 20 ms instead. After each reset wait 130 ms,
+   send SLPOUT, wait 130 ms, then send INVON and DISPON. Only after
+   SWRESET, write white at (303,151) before selecting RGB565. Select
+   RGB565 and write red at (313,151) after SWRESET or (314,151) after
+   pin reset. Send Q and require `@F1 12 sync 81 0 0`.
+
+Repeat with only Command2 D2 changed from 68 to 86 hex (390 gates).
+Of 107 display transfers, only that byte changed. All eleven images
+matched the 360-gate run. This confirms the model ignores gate count.
+It gives no evidence of where the glass starts. Restore the stock
+guest and rebuild after both runs.
+
+With D2 fixed at 68 hex, all 107 SPI transfers matched across
+runs. Before the fix SWRESET lost white and left red at (313,151). With the fix white appeared at (208,303)
+and red at (208,313). Pin reset preserved both and placed the new red at
+(314,151). Clearing only MADCTL misplaced both markers. Clearing only
+COLMOD lost white. Restoring the part matched all eleven full images.
+In separate unit mutations, using the power-on window for pin reset
+overwrote hidden row 360, mirroring around 360 rows failed the boundary
+check and restarting RAMWRC overwrote the first pixel.
+
 ## SPI routing
 
 Keep D0 on GPIO14. The [vendor archive](../hardware.md#reconciling-the-sources)

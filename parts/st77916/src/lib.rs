@@ -6,6 +6,12 @@ const W: usize = 360;
 const H: usize = 390;
 const FRAME_NS: u64 = 16_666_667;
 
+enum Reset {
+    PowerOn,
+    Hardware,
+    Software,
+}
+
 enum Transfer {
     Header(Vec<u8>),
     Params(u8, Vec<u8>),
@@ -31,6 +37,16 @@ struct Controller {
     cols: (usize, usize),
     rows: (usize, usize),
     cursor: usize,
+}
+
+impl Controller {
+    fn set_madctl(&mut self, value: u8) {
+        if (value ^ self.mad) & 0x20 != 0 {
+            (self.cols, self.rows) = (self.rows, self.cols);
+            self.cursor = 0;
+        }
+        self.mad = value;
+    }
 }
 
 #[derive(Default)]
@@ -63,12 +79,23 @@ impl Panel {
         self.dirty = Some((0, W - 1))
     }
 
-    fn reset(&mut self) {
-        self.ctrl = Controller {
+    fn reset(&mut self, cause: Reset) {
+        let mut ctrl = Controller {
             cols: (0, W - 1),
             rows: (0, H - 1),
             ..Default::default()
         };
+        // ST77916 pp. 173–174, 184, 190. RASET ends at 359 after a
+        // pin reset. Software reset restores the full window in MADCTL order.
+        match cause {
+            Reset::PowerOn => {}
+            Reset::Hardware => ctrl.rows = ctrl.cols,
+            Reset::Software => {
+                ctrl.set_madctl(self.ctrl.mad);
+                ctrl.rgb565 = self.ctrl.rgb565;
+            }
+        }
+        self.ctrl = ctrl;
         self.transfer = Transfer::default();
         self.next = 0;
         self.repaint()
@@ -187,7 +214,7 @@ impl Panel {
         match (cmd, args) {
             (0xf0, [page]) => c.page = *page,
             _ if c.page != 0 => self.vendor += 1,
-            (1, [] | [0]) => self.reset(),
+            (1, [] | [0]) => self.reset(Reset::Software),
             (0x10 | 0x11, [] | [0]) => {
                 c.awake = cmd == 0x11;
                 self.repaint()
@@ -202,11 +229,7 @@ impl Panel {
             }
             (0x34 | 0x35, [] | [0]) => c.te = cmd == 0x35,
             (0x36, [m]) if m & !0xe8 == 0 => {
-                if (m ^ c.mad) & 32 != 0 {
-                    (c.cols, c.rows) = (c.rows, c.cols);
-                    c.cursor = 0;
-                }
-                c.mad = *m;
+                c.set_madctl(*m);
                 self.repaint()
             }
             (0x3a, [format]) => {
@@ -256,7 +279,7 @@ impl Device for Panel {
         self.te = pin("TE");
         self.rst = pin("RST");
         self.gram.resize(W * H, 0);
-        self.reset();
+        self.reset(Reset::PowerOn);
     }
 
     fn claims(&self) -> Vec<Claim> {
@@ -316,7 +339,7 @@ impl Device for Panel {
         let lit = self.lit();
         let held = levels & (1 << self.rst) == 0;
         if held && !self.held {
-            self.reset()
+            self.reset(Reset::Hardware)
         }
         self.held = held;
         self.digital = levels & (1 << self.bl) != 0;

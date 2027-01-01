@@ -12,15 +12,10 @@ ordinary unmodified firmware.
 
 ## Ready now
 
-**Next — ST77916 geometry.** Compare [GUITION resolution writes](hardware/display.md#controller-and-module)
-with the factory and diagnostic sequences. Trace command pages. Use
-asymmetric windows, edge pixels, mirrored and swapped axes and RAMWRC
-to distinguish capacity, addressing and visible rows. Check controller
-memory and exported pixels separately. Leave the mounted origin open.
-
 ### Display and input
 
-In order after geometry, with independent controls available in parallel:
+Start with pixel formats. Use the [addressing and reset controls](experiments/display.md#resolution-and-addressing)
+to separate packing errors from coordinate errors.
 
 1. **Pixel formats and reset.** Vary COLMOD, hardware and software reset
    and single versus quad writes. Split RGB565 and RGB666 inside a pixel

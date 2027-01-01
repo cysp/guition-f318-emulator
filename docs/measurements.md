@@ -48,7 +48,14 @@ cannot be observed, record the gap rather than inferring it from a pixel.
   enabled internally, routing only CS0 to a pad. Compare the waveforms
   with GPIO-driven CS and verify whether the panel updates. Use an
   asymmetric colour pattern to check orientation, row
-  offset and inversion. Measure backlight and TE timing.
+  offset and inversion. After the GUITION resolution sequence, write
+  distinct horizontal marks near the centre column at rows 0, 29, 30,
+  359, 360 and 389. Compare MY clear and set, rewriting the marks after
+  each change. Use the [RAM predictions](experiments/display.md#asymmetric-window-probe)
+  and account for masking by the circular aperture. Measure backlight
+  and TE timing. For a two-pixel window send three distinct colours in
+  one RAMWR, then repeat with the third in RAMWRC. Check whether the
+  first pixel changes in each case.
 
 - **Touch** — identify the fitted controller and firmware revision.
   Record its 7-bit address and ChipID at 0xA7. Capture GPIO8 alongside
