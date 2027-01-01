@@ -1,5 +1,7 @@
 //! Pad-bound replacements for the factory experiment's two --i2c-dev fixtures.
-//! Byte registers only. No GO completion, audio path or actuator behavior.
+//! DRV2605L sequencer and ES8389 startup registers. No audio or actuator model.
+
+mod drv2605l;
 
 use esp_part::prelude::*;
 
@@ -7,6 +9,7 @@ use esp_part::prelude::*;
 struct Stub {
     bus: I2cClaim,
     registers: Vec<u8>,
+    haptic: Option<drv2605l::Sequencer>,
     cursor: usize,
     writes: u32,
     reads: u32,
@@ -23,11 +26,18 @@ impl Device for Stub {
             sda_pin: config.pins.get("SDA").copied(),
         };
         self.registers = vec![0; 256];
-        match config.addr {
-            0x5a => self.registers[0] = 0xe0, // DRV2605L
-            0x10 => self.registers[0xfd..=0xfe].copy_from_slice(&[0x83, 0x89]), // ES8389
+        self.haptic = match config.addr {
+            0x5a => {
+                let mut sequencer = drv2605l::Sequencer::default();
+                sequencer.reset(&mut self.registers);
+                Some(sequencer)
+            }
+            0x10 => {
+                self.registers[0xfd..=0xfe].copy_from_slice(&[0x83, 0x89]);
+                None
+            }
             _ => panic!("unknown F318 register fixture"),
-        }
+        };
     }
 
     fn claims(&self) -> Vec<Claim> {
@@ -55,13 +65,26 @@ impl Device for Stub {
             return Some(reply);
         }
 
-        self.registers[start..end].copy_from_slice(data);
+        if let Some(haptic) = &mut self.haptic {
+            for (reg, &value) in (start..end).zip(data) {
+                haptic.write(&mut self.registers, reg, value);
+            }
+        } else {
+            self.registers[start..end].copy_from_slice(data);
+        }
         self.cursor = end + tx.read_len as usize;
         reply.data = self.registers[end..self.cursor].to_vec();
         reply.ack = true;
         self.reads += u32::from(tx.read_len > 0);
         self.writes += u32::from(!data.is_empty());
         Some(reply)
+    }
+
+    fn poll(&mut self, now_ns: u64) -> Option<EmulatorMessage> {
+        if let Some(haptic) = &mut self.haptic {
+            haptic.poll(&mut self.registers, now_ns);
+        }
+        None
     }
 
     fn state(&self) -> Option<State> {
@@ -79,43 +102,128 @@ esp_part::export_part!(Stub, buffer = 512);
 mod tests {
     use super::*;
 
+    fn device(addr: u32) -> Stub {
+        let mut part = Stub::default();
+        part.configure(&PartConfig {
+            addr,
+            ..Default::default()
+        });
+        part
+    }
+
+    impl Stub {
+        fn transfer(&mut self, write: &[u8], read_len: u32) -> BusReply {
+            let tx = I2cTransaction {
+                addr: self.bus.addr,
+                write: write.to_vec(),
+                read_len,
+                ..Default::default()
+            };
+            self.on_bus(&BusRequest {
+                correlation_id: 118,
+                op: Some(bus_request::Op::I2c(tx)),
+            })
+            .unwrap()
+        }
+
+        fn write(&mut self, bytes: &[u8]) {
+            assert!(self.transfer(bytes, 0).ack);
+        }
+
+        fn read(&mut self, reg: u8) -> u8 {
+            self.transfer(&[reg], 1).data[0]
+        }
+    }
+
     #[test]
     fn factory_register_transactions() {
         for (addr, id_reg, id) in [(0x5a, 0, &[0xe0][..]), (0x10, 0xfd, &[0x83, 0x89][..])] {
-            let mut part = Stub::default();
-            part.configure(&PartConfig {
-                addr,
-                ..Default::default()
-            });
+            let mut part = device(addr);
+            part.write(&[]);
+            assert_eq!(part.transfer(&[id_reg], id.len() as u32).data, id);
 
-            let mut transfer = |write: &[u8], read_len| {
-                let tx = I2cTransaction {
-                    addr,
-                    write: write.to_vec(),
-                    read_len,
-                    ..Default::default()
-                };
-                part.on_bus(&BusRequest {
-                    correlation_id: 118,
-                    op: Some(bus_request::Op::I2c(tx)),
-                })
-                .unwrap()
-            };
-
-            assert!(transfer(&[], 0).ack);
-            assert_eq!(transfer(&[id_reg], id.len() as u32).data, id);
-
-            // V1.0 selects the haptic register, reads it separately, then writes it.
-            assert!(transfer(&[0x1a], 0).ack);
-            let read = transfer(&[], 1);
+            // V1.0 selects the register, reads it separately and sets bit 7.
+            part.write(&[0x1a]);
+            let read = part.transfer(&[], 1);
             assert_eq!(read.correlation_id, 118);
-            assert_eq!(read.data, [0]);
-            assert!(transfer(&[0x1a, 0x80], 0).ack);
-            assert_eq!(transfer(&[0x1a], 1).data, [0x80]);
+            let feedback = if addr == 0x5a { 0x36 } else { 0 };
+            assert_eq!(read.data, [feedback]);
+            part.write(&[0x1a, feedback | 0x80]);
+            assert_eq!(part.read(0x1a), feedback | 0x80);
 
-            assert!(!transfer(&[0xff, 1, 2], 0).ack);
-            assert_eq!(transfer(&[0xff], 1).data, [0]);
-            assert!(!transfer(&[], 1).ack);
+            assert!(!part.transfer(&[0xff, 1, 2], 0).ack);
+            assert_eq!(part.read(0xff), 0);
+            assert!(!part.transfer(&[], 1).ack);
         }
+    }
+
+    #[test]
+    fn waits_end_at_first_zero_or_eighth_slot() {
+        let mut part = device(0x5a);
+        part.write(&[1, 0]);
+        part.write(&[3, 6, 0x81, 0x82, 0, 0xff]);
+        part.write(&[12, 1]);
+        part.poll(500_000_000);
+        part.poll(529_999_999);
+        assert_eq!(part.read(12), 1);
+        part.poll(530_000_000);
+        assert_eq!(part.read(12), 0);
+
+        // Eight waits and GO in one sequential write.
+        part.write(&[4, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 1]);
+        part.poll(600_000_000);
+        part.poll(679_999_999);
+        assert_eq!(part.read(12), 1);
+        part.poll(680_000_000);
+        assert_eq!(part.read(12), 0);
+    }
+
+    #[test]
+    fn cancel_then_retrigger_survives_old_deadline_and_clock_rewind() {
+        let mut part = device(0x5a);
+        part.write(&[1, 0]);
+        part.write(&[4, 0x82, 0]);
+        part.write(&[12, 1]);
+        part.poll(0);
+        part.poll(10_000_000);
+        assert_eq!(part.read(12), 1);
+        part.write(&[12, 0]);
+        assert_eq!(part.read(12), 0);
+        part.write(&[12, 1]);
+        part.poll(10_000_000);
+        part.poll(20_000_000);
+        assert_eq!(part.read(12), 1);
+        part.poll(0);
+        part.poll(9_999_999);
+        assert_eq!(part.read(12), 1);
+        part.poll(10_000_000);
+        assert_eq!(part.read(12), 0);
+    }
+
+    #[test]
+    fn internal_trigger_requires_active_mode_and_nonempty_sequence() {
+        let mut part = device(0x5a);
+        assert_eq!(part.transfer(&[0], 5).data, [0xe0, 0x40, 0, 1, 1]);
+        part.write(&[12, 1]);
+        assert_eq!(part.read(12), 0);
+        part.write(&[1, 0]);
+        part.write(&[3, 6, 0, 1]);
+        part.write(&[12, 1]);
+        assert_eq!(part.read(12), 0);
+        part.write(&[4, 1, 0]);
+        part.write(&[12, 1]);
+        assert_eq!(part.read(12), 1);
+        part.poll(0);
+        part.poll(5_000_000);
+        assert_eq!(part.read(12), 0);
+        part.write(&[12, 1]);
+        part.write(&[1, 0x40]);
+        assert_eq!(part.read(12), 0);
+        assert_eq!(part.read(3), 6);
+        part.write(&[1, 0]);
+        part.write(&[12, 1]);
+        part.write(&[1, 0x80]);
+        assert_eq!(part.read(12), 0);
+        assert_eq!(part.transfer(&[0], 5).data, [0xe0, 0x40, 0, 1, 1]);
     }
 }

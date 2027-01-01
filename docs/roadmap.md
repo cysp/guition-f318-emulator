@@ -16,7 +16,6 @@ Add small, public diagnostic programs as individual drivers need them.
 
 | Peripheral | Evidence to collect |
 | --- | --- |
-| DRV2605L | Check mode, library, sequence, GO completion and cancellation over I²C using virtual time. |
 | ADC | Compare firmware readings with known input voltages. Distinguish rail voltage from estimates of battery charge. |
 | ES8389 | Supply independent microphone and playback signals. Check mute, gain, amplifier control, channel duplication and cancellation. |
 
@@ -31,12 +30,23 @@ from the [emulator captures](evidence/README.md).
   before and after touch bus setup with a hardware-safe guest. Use an
   asymmetric colour pattern to check orientation, row
   offset and inversion. Measure backlight and TE timing.
-- **SDMMC** — confirm [slot 0 wiring](hardware.md#reconciling-the-sources)
-  and observe activity on all four data lines during a known read.
-- **Input** — measure contact polarity, pulse width and bounce. Check touch
-  coordinates, interrupt timing and release.
-- **WS2812** — compare [ring order and colour](verification.md#ws2812-ring)
-  on the board and check the shared BOOT line across reset.
+- **SDMMC** — resolve the [slot 0 vs slot 1 discrepancy](verification.md#can-the-same-pins-select-either-slot).
+  Check continuity from CARD1 to GPIO20–25 before driving the bus.
+  With a known card, record CLK, CMD and D0–D3 during a four-bit read,
+  compare the sector CRC and repeat without the card. A timeout alone
+  cannot distinguish a missing card from the wrong slot.
+- **Input** — measure dial direction, contact polarity, pulse width and
+  bounce. Compare GPIO2 polling and interrupt dispatch with ESP-IDF and
+  [esp-hal](verification.md#rust-interrupt-control), including a UART
+  response after the interrupt. Confirm the touch controller's 7-bit
+  address and ID, coordinates, interrupt timing and release.
+- **WS2812** — confirm LED13 orientation and [ring order and colour](verification.md#ws2812-ring).
+  Measure data pulses and reset low time on GPIO61 with non-DMA RMT and
+  factory V1.0 separately. Check the shared BOOT line across reset.
+- **DRV2605L** — confirm U13, actuator type and feedback register at power-up.
+  Capture [GO on I²C](verification.md#drv2605l) for waits, individual LRA
+  effects, cancellation and retrigger. Compare GO timing with actual motion
+  before replacing the model’s nominal effect duration.
 - **Audio** — resolve [GPIO45, GPIO47 and R22](hardware.md#audio-wiring)
   before driving the audio interface. Check both microphone openings,
   headphone insertion and the speaker’s mono mix.

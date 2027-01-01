@@ -160,6 +160,52 @@ static void probe_sdmmc(void) {
   ESP_ERROR_CHECK(sdmmc_host_deinit_slot(host.slot));
 }
 
+static uint8_t read_go(i2c_master_dev_handle_t haptic) {
+  uint8_t go;
+  ESP_ERROR_CHECK(
+      i2c_master_transmit_receive(haptic, (uint8_t[]){0x0c}, 1, &go, 1, 50));
+  return go;
+}
+
+static void probe_haptic(i2c_master_bus_handle_t bus) {
+  i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7,
+                             .device_address = 0x5a,
+                             .scl_speed_hz = 100000};
+  i2c_master_dev_handle_t haptic;
+  ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &cfg, &haptic));
+
+  // Internal trigger, LRA feedback and library 6. Use TI's timed waits
+  // for completion so the check needs no estimate of a ROM effect's length.
+  const uint8_t mode[] = {0x01, 0};
+  const uint8_t feedback[] = {0x1a, 0xb6};
+  const uint8_t sequence[] = {0x03, 6, 0x82, 0x84, 0};
+  const uint8_t start[] = {0x0c, 1}, stop[] = {0x0c, 0};
+  ESP_ERROR_CHECK(i2c_master_transmit(haptic, mode, sizeof(mode), 50));
+  ESP_ERROR_CHECK(i2c_master_transmit(haptic, feedback, sizeof(feedback), 50));
+  ESP_ERROR_CHECK(i2c_master_transmit(haptic, sequence, sizeof(sequence), 50));
+  uint8_t regs[6];
+  ESP_ERROR_CHECK(
+      i2c_master_transmit_receive(haptic, mode, 1, regs, sizeof(regs), 50));
+  ESP_ERROR_CHECK(i2c_master_transmit(haptic, start, sizeof(start), 50));
+  vTaskDelay(pdMS_TO_TICKS(35));
+  uint8_t busy = read_go(haptic);
+  vTaskDelay(pdMS_TO_TICKS(40));
+  uint8_t done = read_go(haptic);
+
+  // Cancel a click, wait and second click well before the wait could expire.
+  const uint8_t clicks[] = {0x04, 1, 0x8a, 1, 0};
+  ESP_ERROR_CHECK(i2c_master_transmit(haptic, clicks, sizeof(clicks), 50));
+  ESP_ERROR_CHECK(i2c_master_transmit(haptic, start, sizeof(start), 50));
+  uint8_t active = read_go(haptic);
+  ESP_ERROR_CHECK(i2c_master_transmit(haptic, stop, sizeof(stop), 50));
+  uint8_t cancelled = read_go(haptic);
+  printf("DRV2605L mode=%u library=%u sequence=%02x,%02x,%02x go=%u,%u "
+         "cancel=%u,%u\n",
+         regs[0], regs[2], regs[3], regs[4], regs[5], busy, done, active,
+         cancelled);
+  ESP_ERROR_CHECK(i2c_master_bus_rm_device(haptic));
+}
+
 void app_main(void) {
   usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 512,
                                          .tx_buffer_size = 512};
@@ -221,6 +267,7 @@ void app_main(void) {
   uint8_t id;
   ESP_ERROR_CHECK(
       i2c_master_transmit_receive(touch, (uint8_t[]){167}, 1, &id, 1, 50));
+  probe_haptic(i2c);
 
   for (int i = 0; i < 100 && edges[19] < 2; i++)
     vTaskDelay(1);

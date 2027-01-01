@@ -85,11 +85,25 @@ TP4055 charger and a 15 kΩ / 10 kΩ divider (R14/R21) across VCC_OUT. At
 supply this rail. The virtual potentiometer provides an ADC voltage on
 GPIO51. The emulator does not model battery charge.
 
-Sheet `CONN` pairs a DRV2605L with a linear resonant actuator. The
-[register stubs](../parts/init_stub/src/lib.rs) for the DRV2605L and ES8389
-store bytes independently. Selecting haptic register `0x1A`, reading zero
-and writing `0x80` demonstrates I²C communication. Neither stub simulates
-the physical effects of those writes.
+On `CONN`, U13 is a DRV2605LDGSR with EN tied high, IN/TRIG grounded
+and outputs labelled LRA_N and LRA_P. Sheet `PWR` connects it to the
+touch bus on GPIO10/11. [TI SLOS854D][ti] gives the pinout (p. 5),
+7-bit address 0x5A (p. 26) and register map (pp. 35–39, 46).
+
+The [sequencer](../parts/init_stub/src/drv2605l.rs) supports software
+reset, standby and internal triggers. Setting GO in active mode 0 starts
+the sequence. A zero entry or the eighth slot ends it. Clearing GO or
+entering standby stops it. The [diagnostic](verification.md#drv2605l)
+uses TI’s 10 ms wait units. The part counts from the first emulator poll
+after GO. If the chip clock rewinds, it preserves the remaining duration.
+
+TI lists effect names (pp. 63–64) without a complete duration table.
+The model budgets one nominal 5 ms playback interval per ROM effect in
+a nonempty library. This estimate is independent of effect ID. Other
+modes, calibration, timing adjustments and actuator motion are unmodelled.
+The ES8389 still has independent startup registers only.
+
+[ti]: https://www.ti.com/lit/ds/symlink/drv2605l.pdf
 
 ## Audio wiring
 
