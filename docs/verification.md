@@ -136,7 +136,8 @@ Run `npm run build`, `npm run guests` and then
 [host test](../tests/host/guest.test.ts) opens two sessions on the same
 `.local/nvs-build/merged-binary.bin`. This is ESP-IDF 6.1’s unmodified
 [nvs_rw_blob example][nvs] with its default 2 MiB flash header. Each boot
-appends one 32-bit tick value to `storage:array_data` and commits it.
+appends the elapsed milliseconds as a 32-bit value to
+`storage:array_data` and commits it.
 The values can repeat. Check the indices and retained values on UART0.
 
 | Action | Session A entries | Session B entries |

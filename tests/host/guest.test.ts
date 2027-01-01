@@ -32,9 +32,9 @@ async function checkNvsBoot(
     entries.map((entry) => Number(entry[1])),
     Array.from({ length: previous.length + 1 }, (_, i) => i),
   );
-  const ticks = entries.map((entry) => Number(entry[2]));
-  assert.deepEqual(ticks.slice(0, -1), previous);
-  return ticks;
+  const values = entries.map((entry) => Number(entry[2]));
+  assert.deepEqual(values.slice(0, -1), previous);
+  return values;
 }
 
 void test("NVS survives chip resets, stays private and starts fresh on restart", async (t) => {
