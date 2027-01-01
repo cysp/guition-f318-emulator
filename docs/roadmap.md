@@ -2,13 +2,28 @@
 
 ## Before hardware arrives
 
-### Priority order
+### Next experiment
 
-1. **Check whether [factory repeat mode](verification.md#factory-player-controls)
-   depends on the audio format.** Keep list repeat and the same dial
-   sequence. Compare two short generated MP3s with the WAV control.
-   Verify each file alone before testing for a transition. Require
-   the second path and its distinct audio without further input.
+**Check how microphone samples reach the guest in 32-bit I²S slots.**
+The [ES8389 diagnostic](verification.md#es8389) receives distinct tones
+in two 16-bit slots. The [GUITION recording probe](guition.md#recording)
+requested two 32-bit slots and received silence. The [codec model](../parts/init_stub/src/es8389.rs)
+currently accepts only two 16-bit containers.
+
+In emulation, keep the 16 kHz diagnostic and its two tones as a control.
+Vary slot width separately from sample width. Compare the receive
+registers, esp-emu's `I2sFormat`, the part's `I2sIn` messages and the
+guest's DMA buffer. In a separate run supply a known stereo pattern
+directly through `I2sIn` to isolate channel order and alignment from
+codec behaviour. Keep [DAC reference insertion](audio-clocks.md#what-the-guests-selected)
+off. Establish which formats reach the guest intact before changing
+the model.
+
+Keep [factory WAV playback](verification.md#factory-player-controls) as
+an integration check. Revisit automatic track advance only if a failure
+points to a specific peripheral, such as a failed SD read or missing
+I²S frames. Changing to MP3 also changes the guest's decoding workload,
+so a different playlist outcome alone cannot identify a hardware fault.
 
 ### Revisit when prerequisites change
 
@@ -72,8 +87,9 @@ from the [emulator captures](evidence/README.md).
   Compare GPIO24 at CARD1 pin 5 after slot 0 and slot 1 probes, first
   with the selector left as found and then on the generic path. Record
   the actual waveform and verify a later SD read after reinitialisation.
-- **Input** — measure dial direction, contact polarity, pulse width and
-  bounce. Compare GPIO2 polling and interrupt dispatch with ESP-IDF and
+- **Input** — measure dial direction, contact closures per revolution,
+  polarity, pulse width and bounce. Compare GPIO2 polling and interrupt
+  dispatch with ESP-IDF and
   [esp-hal](verification.md#rust-interrupt-control), including a UART
   response after the interrupt.
 - **Touch** — identify the fitted controller and firmware revision.
@@ -102,16 +118,10 @@ from the [emulator captures](evidence/README.md).
   microphone opening separately to check channel mapping, polarity and
   analogue gain steps. Check BCLK, WS and the active recording slots
   against the [GUITION format request](guition.md#recording).
-  Replay the [factory WAV test](verification.md#factory-music-playback)
-  at volume 70. Record dial edges and I²S through the
-  [pause and replay sequence](verification.md#factory-psram). Compare
-  one turn with [closely spaced B pulses](verification.md#factory-player-controls),
-  a [second turn during audio](verification.md#factory-playback-pause)
-  and another after silence. Record the physical direction, contact
-  count per revolution and last active sample in each case. Check
-  horizontal swipes and list repeat on the same two-file card.
-  Check GPIO49 shutdown at U11 CTRL, verify CN3 switching
-  and compare the two headphone channels with the speaker mix. Measure
+  Use a known stereo pattern with left-only, right-only, in-phase and
+  opposite-phase samples. Record I²S and compare both headphone channels
+  with the [expected mono mix](hardware.md#speaker-and-headphones).
+  Check GPIO49 shutdown at U11 CTRL and verify CN3 switching. Measure
   attenuation and cancellation before drawing conclusions about loudness.
 - **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).
   With battery power and then USB, measure BAT+, VCC_OUT and BAT_ADC
