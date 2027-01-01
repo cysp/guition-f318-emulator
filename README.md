@@ -6,9 +6,9 @@ and watch the serial console alongside the display.
 
 [Espressif’s esp-emu](https://github.com/espressif/esp-emulator/tree/v1.7.0)
 runs the same ESP32-S31 firmware you’d flash to the F318 (`JC3636F318C_I_Y1`).
-The browser shows the pixels the firmware sends to the display. You can try
-GUITION’s factory image or [run your own build](#running-your-own-firmware)
-without changing your application.
+The browser shows the pixels the firmware sends to the display.
+[Your own build](#running-your-own-firmware), the diagnostic guests and
+GUITION’s factory image all use the same [virtual board](docs/hardware.md).
 
 ## Getting started
 
@@ -27,6 +27,7 @@ npm run dev
 Open the URL printed in the terminal. Once the clock face appears, click
 **B** to open the timer at **25 minutes**. Click **B** again to add a minute
 and **A** to go back to 25.
+Missing font and video messages are expected with the blank microSD card.
 
 Setup downloads the emulator, build tools and GUITION’s V1.0 firmware.
 Already have the [factory ZIP](docs/hardware.md#reconciling-the-sources)?
@@ -81,17 +82,20 @@ We’ve tested the 360 × 360 display, dial and single-touch gestures in
 emulation. We haven’t checked the wiring, colours or timing against a
 physical F318 yet.
 
-- The read-only microSD card is blank. Missing font and video messages
-  from the factory firmware are expected.
+- The supplied read-only microSD card is blank and attached to
+  [SDMMC slot 0](docs/verification.md#sdmmc). A successful read in
+  emulation cannot confirm the physical pin routing.
 - The [ES8389 diagnostic](docs/verification.md#es8389) uses two synthetic
-  microphone inputs and records the mono speaker mix to WAV. The viewer
-  has no live audio.
+  microphone inputs and records the mono speaker mix to WAV. The model
+  accepts 16-bit stereo. [Capture in 32-bit slots](docs/roadmap.md)
+  is unresolved. The viewer has no live audio.
 - The [haptic sequencer](docs/hardware.md#haptic-driver) supports
   internal triggers and cancellation without physical vibration.
   The [ADC source](docs/verification.md#adc)
   simulates the divider output. Its position does not indicate battery charge.
-- esp-emu 1.7.0 lacks the RMT DMA support the factory firmware uses for
-  the LED ring. [Rust GPIO interrupts](docs/verification.md#rust-interrupt-control)
+- The [LED ring](docs/verification.md#ws2812-ring) receives all twelve
+  colours using non-DMA RMT. esp-emu 1.7.0 lacks RMT transmit DMA support.
+- [Rust GPIO interrupts](docs/verification.md#rust-interrupt-control)
   and [SPI pin reporting](docs/display.md#spi-routing) also have known issues.
 - The [Rust display and touch guest](docs/verification.md#rust-display-and-touch)
   drives chip select as a GPIO. With [esp-hal 1.3.0 controller CS](docs/display.md#rust-chip-select-and-data-direction),
@@ -104,4 +108,4 @@ physical F318 yet.
 - [How the emulator works](docs/architecture.md)
 - [Board wiring](docs/hardware.md) and [display commands](docs/display.md)
 - [Factory screenshots and boot log](docs/evidence/README.md)
-- [Roadmap](docs/roadmap.md)
+- [Hardware fidelity roadmap and checks for the physical board](docs/roadmap.md)

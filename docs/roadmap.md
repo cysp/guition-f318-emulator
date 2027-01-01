@@ -1,14 +1,39 @@
-# Next experiments
+# F318 hardware fidelity roadmap
+
+The goal is one virtual F318 that runs unmodified ESP32-S31 firmware
+across frameworks. Prioritise discrepancies that can change what a guest
+reads from a peripheral or what the board does with a guest's output.
+
+Use the [schematics and component documentation](hardware.md) to predict
+the signal, then exercise it with a small guest and an independent check.
+Factory firmware and vendor examples exercise several peripherals together.
+When an application behaves unexpectedly, ask which register, transfer,
+waveform or output could distinguish a peripheral fault from a guest
+decision. If the signals agree with the prediction, leave the application
+behaviour to the guest.
 
 ## Before hardware arrives
 
-### Priority order
+### Next experiment — I²S microphone capture in 32-bit slots
 
-1. **Check whether [factory repeat mode](verification.md#factory-player-controls)
-   depends on the audio format.** Keep list repeat and the same dial
-   sequence. Compare two short generated MP3s with the WAV control.
-   Verify each file alone before testing for a transition. Require
-   the second path and its distinct audio without further input.
+The [ES8389 diagnostic](verification.md#es8389) receives distinct tones
+in two 16-bit slots. The [codec model](../parts/init_stub/src/es8389.rs)
+accepts only two 16-bit sample containers. A [modified GUITION probe](guition.md#recording)
+requested two 32-bit slots and produced a silent replay. The original
+example failed before capture. Neither result tells us how the S31
+emulator packs samples into the guest's DMA buffer.
+
+1. Keep the diagnostic's 16 kHz rate and independent 1 and 2 kHz inputs.
+   Compare 16-bit samples in 16- and 32-bit slots, then 32-bit samples
+   in 32-bit slots. Keep [DAC reference insertion](audio-clocks.md#what-the-guests-selected)
+   off so it cannot change the channel layout.
+2. Compare the programmed receive registers, esp-emu's `I2sFormat`, the
+   codec's `I2sIn` messages and the raw guest buffer before any playback.
+   Record sample width, channel order, alignment and sign at each step.
+3. Supply a known stereo pattern directly through `I2sIn` in a separate
+   run. Check the exact words the guest receives. Use the first mismatch
+   to decide whether the codec, transport or guest needs attention.
+   Recheck the original 16-bit case after each change.
 
 ### Revisit when prerequisites change
 
@@ -16,38 +41,31 @@
 when esp-hal or esp-emu changes.** Compare the stock controller CS0
 configuration with GPIO-driven CS. Require the same transfers and pixels.
 
-**Retest [GUITION recording](guition.md#recording) when the codec
-configuration changes.** Verify slot packing and the selected microphone
-with distinct tones before extending the 16-bit stereo model. Require
-five seconds of the expected input and a matching replay.
-
 **Retest Rust GPIO dispatch when upstream changes.** Check the
 [S31 interrupt matrix](verification.md#rust-interrupt-control) with
 unmodified firmware. Keep the timeout control until the handler runs
 and the guest answers the next UART challenge without intervention.
 
-**Retest [factory LED DMA](verification.md#ws2812-ring) when supported.**
-Keep the non-DMA guest as a control. Require decoded frames and compare
-the colour order with a known DMA payload before claiming ring support.
-
-Use a [separate native session](debugging.md) for source-level debugging.
-Before adding viewer controls, define how to pause command submission,
-handle outstanding input and recover control after a halt. A timed-out
-turn can still reach the guest on resume.
+**Retest [RMT transmit DMA](verification.md#ws2812-ring) when esp-emu
+supports it.** Send the same twelve distinct GRB values with and without
+DMA. Compare the decoded frame count, LED order and every colour.
 
 ## When the board arrives
 
-Record the PCB revision, firmware identity and measurement conditions.
-Confirm flash and PSRAM capacities. Apply the same stimuli to the emulator
-and the board, state the tolerances and keep physical measurements separate
-from the [emulator captures](evidence/README.md).
+**Start with power off.** Record the PCB revision and check
+[GPIO45, GPIO47, GPIO48, R22 and LRCK continuity](hardware.md#audio-wiring)
+before booting firmware that drives I²S, including V1.0. Check USB and
+SD continuity before exercising those interfaces.
+
+Confirm flash and PSRAM capacities. Record the firmware identity and
+measurement conditions. Apply the same stimuli to the emulator and the
+board, state the tolerances and keep physical measurements separate from
+the [emulator captures](evidence/README.md).
 
 - **USB** — verify [both data pairs](hardware.md#usb-c-orientation)
-  by continuity. Record plug orientation, HID setting and enumeration
-  with the same data cable both ways. Check serial replies with a
-  hardware-safe USB Serial/JTAG echo guest. Only after resolving the
-  [audio wiring](hardware.md#audio-wiring), compare file transfer
-  enumeration in the factory application.
+  by continuity. With the same data cable both ways, record plug
+  orientation and which controller enumerates. Check serial replies
+  with a USB Serial/JTAG echo guest and exercise OTG separately.
 - **Display** — check [SPI2 D on GPIO11 and GPIO14](display.md#spi-routing)
   before and after touch bus setup with a hardware-safe guest. Compare
   [D3 on GPIO17 with touch reset on GPIO9](guition.md#display-and-touch)
@@ -72,10 +90,10 @@ from the [emulator captures](evidence/README.md).
   Compare GPIO24 at CARD1 pin 5 after slot 0 and slot 1 probes, first
   with the selector left as found and then on the generic path. Record
   the actual waveform and verify a later SD read after reinitialisation.
-- **Input** — measure dial direction, contact polarity, pulse width and
-  bounce. Compare GPIO2 polling and interrupt dispatch with ESP-IDF and
-  [esp-hal](verification.md#rust-interrupt-control), including a UART
-  response after the interrupt.
+- **Input** — measure dial direction, contact closures per revolution,
+  polarity, pulse width and bounce. Compare GPIO2 polling and interrupt
+  dispatch with ESP-IDF and [esp-hal](verification.md#rust-interrupt-control),
+  including a UART response after the interrupt.
 - **Touch** — identify the fitted controller and firmware revision.
   Record its 7-bit address and ChipID at 0xA7. Capture GPIO8 alongside
   SDA and SCL during press, move, hold and release. Measure polarity,
@@ -87,31 +105,24 @@ from the [emulator captures](evidence/README.md).
   and contact bounce. Record the wake mask, release and next UART reply.
 - **WS2812** — compare [predicted LED positions](hardware.md#ring-placement)
   with a one-LED chase, then check [ring order and colour](verification.md#ws2812-ring).
-  Measure data pulses and reset low time on GPIO61 with non-DMA RMT and
-  factory V1.0 separately. Check the shared BOOT line across reset.
+  Send the same RMT payload with and without DMA. Measure data pulses
+  and reset low time on GPIO61. Check the shared BOOT line across reset.
 - **DRV2605L** — confirm U13, actuator type and feedback register at power-up.
   Capture [GO on I²C](verification.md#drv2605l) for waits, individual LRA
   effects, cancellation and retrigger. Compare GO timing with actual motion
   before replacing the model’s nominal effect duration.
-- **Audio** — check [GPIO45, GPIO47, GPIO48, R22 and LRCK continuity](hardware.md#audio-wiring)
-  before booting an image that drives I²S, including V1.0. Measure clocks
-  and data directions on a confirmed configuration. Compare with the
-  [programmed rates](audio-clocks.md#what-the-guests-selected). Check
-  whether the V1.0 ADC stream includes a DAC reference by playing a
-  distinct signal with the microphones quiet. Stimulate each
-  microphone opening separately to check channel mapping, polarity and
-  analogue gain steps. Check BCLK, WS and the active recording slots
-  against the [GUITION format request](guition.md#recording).
-  Replay the [factory WAV test](verification.md#factory-music-playback)
-  at volume 70. Record dial edges and I²S through the
-  [pause and replay sequence](verification.md#factory-psram). Compare
-  one turn with [closely spaced B pulses](verification.md#factory-player-controls),
-  a [second turn during audio](verification.md#factory-playback-pause)
-  and another after silence. Record the physical direction, contact
-  count per revolution and last active sample in each case. Check
-  horizontal swipes and list repeat on the same two-file card.
-  Check GPIO49 shutdown at U11 CTRL, verify CN3 switching
-  and compare the two headphone channels with the speaker mix. Measure
+- **Audio clocks and capture** — on confirmed wiring, compare data
+  directions, MCLK, BCLK and WS with the [programmed rates](audio-clocks.md#what-the-guests-selected).
+  Compare the active slots on the wire with the raw receive buffer for
+  both 16- and 32-bit slots. Stimulate each microphone opening separately
+  to check channel mapping, polarity and analogue gain steps. With the
+  microphones quiet, play a distinct signal and compare ADC slots with
+  DAC reference insertion disabled and enabled.
+- **Audio output** — use a stereo pattern with left-only, right-only,
+  in-phase and opposite-phase samples. Record I²S, check each headphone
+  channel against its source and compare the speaker output with the
+  [expected mono mix](hardware.md#speaker-and-headphones).
+  Check GPIO49 shutdown at U11 CTRL and verify CN3 switching. Measure
   attenuation and cancellation before drawing conclusions about loudness.
 - **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).
   With battery power and then USB, measure BAT+, VCC_OUT and BAT_ADC

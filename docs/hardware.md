@@ -1,9 +1,10 @@
 # F318 hardware and emulation limits
 
-[board.json](../board.json) defines the virtual wiring. The
-[factory experiment](evidence/README.md) shows which paths worked for one
-compiled image. The board revision, electrical behaviour and physical timing
-still need to be checked on hardware.
+[board.json](../board.json) defines the virtual wiring for all firmware.
+The drawings predict connections. [Diagnostic guests](verification.md#esp-idf-observations)
+check which signals and data cross the emulated interfaces. The fitted
+components, electrical behaviour and physical timing still need
+[measurements on the board](roadmap.md#when-the-board-arrives).
 
 ## Reconciling the sources
 
@@ -29,7 +30,7 @@ settings in the emulator.
 
 | Component | Published sources | Emulator behaviour and open questions |
 | --- | --- | --- |
-| Memory | The [red model listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM. Sheet `S31` names NRV32. [Espressif][soc] lists 16 MB PSRAM for NRV16 and 32 MB for NRV32. | Factory V1.0 passed the [clock, timer and WAV replay checks](verification.md#factory-psram) with 8, 16 and 32 MiB of emulated PSRAM. Playback paused at all three sizes. The default is 16 MiB. Confirm capacity on the delivered board. |
+| Memory | The [red model listing][rd] specifies 16 MB flash and NRV16. The booklet says 8 MB PSRAM. Sheet `S31` names NRV32. [Espressif][soc] lists 16 MB PSRAM for NRV16 and 32 MB for NRV32. | The default is 16 MiB. The same [integration checks](verification.md#factory-psram) passed with 8, 16 and 32 MiB of emulated PSRAM. Confirm capacity on the delivered board. |
 | Display | [GUITION][gy] specifies a 45.68 mm active diameter. [BSP release 0.3.0][changes] pairs a QSPI display with CST816S touch. | The factory firmware uses a 360 × 360 window and the tearing effect (TE) signal on GPIO19. See the [display profile](display.md). |
 | I²C | The BSP assigns touch to bus 0 and audio to bus 1. The ZIP demo swaps controller numbers on the same pins. Board Manager converts the touch address [0x2A to 0x15](guition.md#display-and-touch). | Factory scans found 7-bit addresses 0x15 and 0x5A on bus 0 and 0x10 on bus 1. The virtual parts bind to SDA and SCL pins so the guest can choose its controllers. |
 | SDMMC | The [BSP][devices] selects slot 1 but lists CLK on GPIO24, CMD on GPIO25 and D0–D3 on GPIO20–23. These match the ZIP demo’s `pinconfig.h` and [ESP-IDF slot 0][sd-pins]. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The [diagnostic](verification.md#sdmmc) checks slot 0 with the controller in four-bit mode. |
@@ -213,6 +214,12 @@ The [NS4150B][amp] (§9.5) shuts down with CTRL low. R32 pulls it low.
 The model assumes an empty jack and averages the signed DAC samples
 when GPIO49 is high. It omits amplifier gain and the output filters.
 
+To diagnose silence, compare I²S frame timing and both PCM channels
+with the DAC controls, GPIO49 and the recorded mono samples. The
+[ES8389 diagnostic](verification.md#es8389) produces silence by channel
+cancellation and by amplifier shutdown while stereo data continues.
+The same mono result can also come from [stereo zeros on the bus](verification.md#factory-playback-pause).
+
 For each 22 µF / 33 Ω series output and an ideal resistive load R, the
 estimated gain is R/(R+33) and the corner frequency is
 1/(2π × 22 µF × (R+33)), with R in ohms. At 32 Ω the estimates are
@@ -228,6 +235,11 @@ Check both raw channels independently. The [part ABI][abi] supports
 interleaved slots, but the host WAV interface is mono and the
 [stock ES8311][audio] repeats one microphone signal. A mono loopback
 could hide channel duplication.
+
+The [16-bit diagnostic](verification.md#es8389) checks channel identity
+in the guest. The [32-bit slot probe](guition.md#recording) measured
+silence at replay. Inspect the receive buffer directly before drawing
+conclusions about microphone routing from that recording.
 
 ### Codec controls
 

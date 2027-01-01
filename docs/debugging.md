@@ -136,6 +136,8 @@ have received it or may process it later. After the clock timeout,
 `Session.restart()` reaped the old process, booted again at `cnt: 0` and
 restored clock replies. Reattaching GDB caught the next dial interrupt.
 A process restart loses the previous guest state.
+Before adding viewer debugging controls, define how to suspend command
+submission, account for outstanding input and recover after a halt.
 
 [stub]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/CLI.md#L59-L60
 [example]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/examples/peripherals/gpio/generic_gpio/main/gpio_example_main.c#L58-L130
