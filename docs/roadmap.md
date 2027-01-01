@@ -16,7 +16,6 @@ Add small, public diagnostic programs as individual drivers need them.
 
 | Peripheral | Evidence to collect |
 | --- | --- |
-| ADC | Compare firmware readings with known input voltages. Distinguish rail voltage from estimates of battery charge. |
 | ES8389 | Supply independent microphone and playback signals. Check mute, gain, amplifier control, channel duplication and cancellation. |
 
 ## When the board arrives
@@ -50,5 +49,9 @@ from the [emulator captures](evidence/README.md).
 - **Audio** — resolve [GPIO45, GPIO47 and R22](hardware.md#audio-wiring)
   before driving the audio interface. Check both microphone openings,
   headphone insertion and the speaker’s mono mix.
-- **Power** — measure the switched supply and charger before estimating
-  battery life.
+- **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).
+  With battery power and then USB, measure BAT+, VCC_OUT and BAT_ADC
+  under known loads. Compare simultaneous [ADC readings](verification.md#adc)
+  with the meter to establish offset, gain, noise and clipping. Recheck
+  attenuation and calibration support for the installed SDK. Characterise
+  charging and current draw separately before estimating battery life.

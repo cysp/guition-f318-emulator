@@ -192,6 +192,42 @@ Misrouting TE must change the second `ready` value to zero.
 Moving touch SDA to GPIO26 must cause `ESP_ERR_INVALID_RESPONSE` without
 a request reaching the touch part.
 
+### ADC
+
+After rebuilding, run `node --test --test-name-pattern ADC2 tests/firmware/diagnostic.test.ts`.
+In a [native session](#native-control), send `part battery input set:position=40`
+on the control connection, then type `V` in the emulator terminal. Each V
+requests one conversion before the usual `sync 86` response. Expect
+`ADC gpio=51 unit=2 channel=1 raw=3646`.
+
+The [potentiometer][adc-source] drives GPIO51 directly in 33 mV steps.
+The test checks both the drive trace and the guest output. Equivalent
+rail values assume the [ideal divider](hardware.md#switched-supply-and-adc).
+Zero and overrange are emulation-only controls.
+
+| Position (%) | Equivalent VCC_OUT (mV) | GPIO51 (mV) | Guest raw code |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 2197 |
+| 40 | 3300 | 1320 | 3646 |
+| 45 | 3712.5 | 1485 | 3827 |
+| 51 | 4207.5 | 1683 | 4045 |
+| 60 | 4950 | 1980 | 4371 |
+| 61 | 5032.5 | 2013 | 4393 |
+
+Returning to 40% restored 3646. Moving only the wiper to GPIO50 left
+every GPIO51 reading at 2197. The expected codes use the [emulator’s
+±2000 mV range][adc-span] and [ESP-IDF’s S31 high code][adc-high] of
+4393 with linear interpolation, rounding and saturation. A separate
+sweep of all 101 positions matched this model on esp-emu 1.7.0. The pinned
+[ESP-IDF 6.1 target][adc-cali] returned `ESP_ERR_NOT_SUPPORTED` from
+`adc_cali_check_scheme`. Treat these as emulator codes. Physical gain,
+offset and clipping remain unverified.
+
+[adc-source]: https://github.com/espressif/esp-emulator/blob/v1.7.0/examples/parts/potentiometer/README.md
+[adc-span]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/PARTS.md#L369-L376
+[adc-high]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_adc/test_apps/adc/main/test_common_adc.h#L122-L128
+[adc-cali]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_adc/esp32s31/include/adc_cali_schemes.h
+
 ### DRV2605L
 
 After rebuilding the part and guest, run `npm run diagnostic`. Before
@@ -202,7 +238,7 @@ sequence on the shared touch bus. Expect this line on USB Serial/JTAG.
 DRV2605L mode=0 library=6 sequence=82,84,00 go=1,0 cancel=1,0
 ```
 
-Two [wait entries](hardware.md#power-and-haptics) total 60 ms. The
+Two [wait entries](hardware.md#haptic-driver) total 60 ms. The
 guest samples GO after roughly 35 and 75 virtual ms. It then starts
 effect 1, a 100 ms wait and effect 1 again, reads GO high, cancels and
 reads it low. The native test also checks the requests and replies at
@@ -386,7 +422,7 @@ releases. A swipe may skip sampled points but must follow the submitted
 path in order and open the menu.
 
 V1.0 selects haptic library 6, reads feedback register `0x1A`, sets
-the LRA bit and selects mode 0. With the [TI reset value](hardware.md#power-and-haptics)
+the LRA bit and selects mode 0. With the [TI reset value](hardware.md#haptic-driver)
 it read `0x36` and wrote `0xB6`. The original zero-filled fixture gave
 `0x00` and `0x80`. This checks startup only.
 

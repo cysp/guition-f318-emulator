@@ -79,11 +79,31 @@ register operations increment `unsupported` and return a NACK.
 
 ## Power and haptics
 
-The 66 × 26 mm enclosure houses a switched supply. Sheet `P_PWR` shows a
-TP4055 charger and a 15 kΩ / 10 kΩ divider (R14/R21) across VCC_OUT. At
-3.7 V the ideal divider draws 148 µA and presents 1.48 V. USB can also
-supply this rail. The virtual potentiometer provides an ADC voltage on
-GPIO51. The emulator does not model battery charge.
+### Switched supply and ADC
+
+The 66 × 26 mm enclosure houses a switched supply.
+Sheet `P_PWR` shows a TP4055 charger and two paths to POWER_SYS, from
+USB through D2 and from BAT+ through Q1. SW3 switches POWER_SYS to VCC_OUT.
+R14 (15 kΩ) and R21 (10 kΩ) divide that rail down to BAT_ADC. At 3.7 V
+the ideal divider draws 148 µA and presents 1.48 V. Sheet `P_CONN` labels
+VCC_OUT as 5V and routes BAT_ADC to GPIO51. The supply can vary with the
+power source and load. A reading alone cannot establish battery charge.
+
+[Espressif’s manual][adc-trm] (table 40.2-1 and §§40.4.2.1–4) calls GPIO51
+the positive input of ADC2 pair 0. In single-ended mode selector 1 reads
+that pad against ground, matching [ESP-IDF channel 1][adc-pads].
+[GUITION’s BSP][adc-bsp] agrees on the channel but specifies 12 dB.
+The pinned [S31 implementation][adc-caps] accepts only 0 dB. Changing
+just the [diagnostic](verification.md#adc) to 12 dB produced
+`ESP_ERR_INVALID_ARG` in [channel setup][adc-init], before conversion.
+
+[adc-trm]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=1460
+[adc-pads]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/include/soc/adc_channel.h#L27-L32
+[adc-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_peripherals.yaml#L91-L99
+[adc-caps]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/include/soc/soc_caps.h#L145-L153
+[adc-init]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_adc/adc_oneshot.c#L196-L203
+
+### Haptic driver
 
 On `CONN`, U13 is a DRV2605LDGSR with EN tied high, IN/TRIG grounded
 and outputs labelled LRA_N and LRA_P. Sheet `PWR` connects it to the
