@@ -353,6 +353,48 @@ void test("empty SDMMC slot times out and the guest still answers USB", (t) => {
   assert.deepEqual(records(stdout), want.slice(0, 2));
 });
 
+void test("light sleep wakes on armed dial B, releases and answers UART0", (t) => {
+  // Keep each 75 ms pulse low across the 150 ms timer deadline so the
+  // guest can also confirm delivery when the pulse doesn't wake it.
+  const timer = "0x10";
+  const gpio = "0x80";
+  const trials = [
+    ["", "Q", timer, "A=1 B=1"],
+    ["b", "R", timer, "A=1 B=0"],
+    // From here on GPIO2 low is armed alongside the timer.
+    ["", "S", timer, "A=1 B=1"],
+    ["a", "T", timer, "A=0 B=1"],
+    ["b", "U", gpio, "A=1 B=0"],
+    ["", "V", timer, "A=1 B=1"],
+  ] as const;
+  const steps = trials.flatMap(([dial, byte], i) => [
+    wait(`SLEEP ${i} `),
+    ...(dial ? [cmd(`part dial input ${dial} after 100`)] : []),
+    wait(`READY ${i} `),
+    serial(byte),
+    wait(`RX ${i} `),
+  ]);
+  steps.push(wait(`SLEEP ${trials.length} A=1 B=1`));
+  const { stdout } = run(t, ".local/light-sleep-build/merged-binary.bin", steps, {
+    console: "uart0",
+  });
+
+  const lines = stdout.match(/^(?:SLEEP|WAKE|READY|RX) .+$/gm) ?? [];
+  for (const [i, [, byte, mask, levels]] of trials.entries()) {
+    assert.equal(lines.shift(), `SLEEP ${i} A=1 B=1`);
+    const wake = lines.shift();
+    assert(wake);
+    const [report, us] = wake.split(" us=");
+    assert.equal(report, `WAKE ${i} ESP_OK mask=${mask} ${levels}`);
+    const elapsed = Number(us);
+    if (mask === gpio) assert(elapsed >= 90000 && elapsed < 130000, wake);
+    else assert(elapsed >= 140000 && elapsed < 160000, wake);
+    assert.equal(lines.shift(), `READY ${i} A=1 B=1`);
+    assert.equal(lines.shift(), `RX ${i} ${byte.charCodeAt(0)}`);
+  }
+  assert.deepEqual(lines, [`SLEEP ${trials.length} A=1 B=1`]);
+});
+
 function testBoard() {
   const board = structuredClone(boardConfig);
   for (const p of Object.values(board.parts)) p.module = resolve("dist/board", p.module);

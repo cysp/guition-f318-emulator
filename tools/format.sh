@@ -10,13 +10,13 @@ sources=(tools host shared web tests)
 case "${1:-}" in
   --check)
     oxfmt --check "${sources[@]}"
-    clang-format --dry-run --Werror firmware/diagnostic/main/*.c
+    clang-format --dry-run --Werror firmware/*/main/*.c
     shfmt -d -i 2 -ci -sr ./*.sh tools/*.sh
     ;;
   "")
     oxlint --fix -A all -D import/newline-after-import "${sources[@]}"
     oxfmt --write "${sources[@]}"
-    clang-format -i firmware/diagnostic/main/*.c
+    clang-format -i firmware/*/main/*.c
     shfmt -w -i 2 -ci -sr ./*.sh tools/*.sh
     ;;
   *) exit 2 ;;
