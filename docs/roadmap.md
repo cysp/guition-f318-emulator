@@ -14,19 +14,24 @@ behaviour to the guest.
 
 ## Before hardware arrives
 
-### Next experiment — ADC reference slots
+### Next experiment — ADC polarity
 
-[Packed stereo](verification.md#packed-24-bit-stereo) reaches the guest in
-both slot widths. [Factory V1.0](audio-clocks.md#what-the-guests-selected)
-also enables serial TDM and DAC reference insertion. The model currently
-sends just the two microphones. Determine what the guest can receive
-before adding slots. Compare the factory register sequence with a duplex
-diagnostic using distinct microphone tones and a counted playback pattern.
-Toggle 0x23 bit 7 and 0xF0 bit 3 independently. Check the controller's
-slot mask, clocks, trace channel count and guest DMA bytes. Require
-independent evidence for reference placement, gain and delay.
+The [codec](../parts/init_stub/src/es8389.rs) ignores the independent
+ADC output inversion bits in 0x25 ([Everest Rev 1.0][codec], p. 23).
+V1.0 wrote 0x04 then 0x0A, leaving both clear. Feed the same tone to
+both channels and toggle bits 6 and 5 independently. Compare signed
+pairs in the guest after draining the input lead. Check the initial
+phase at the part boundary because [a phase-independent CRC](verification.md#capture-in-32-bit-slots)
+can miss inversion. Keep channel copy off to isolate polarity.
+
+[codec]: https://atta.szlcsc.com/upload/public/pdf/source/20250902/D83DF6C36B2B03B18C523F480A71BD56.pdf#page=23
 
 ### Revisit when prerequisites change
+
+**Retest [TDM receive masks](verification.md#tdm-receive-masks) on
+esp-emu updates.** Compare packed selected pairs with zero-filled
+frames. [ADC reference insertion](audio-clocks.md#adc-reference-and-tdm-slots)
+also needs a way to align playback with already queued input.
 
 **Retest [Rust controller chip select](display.md#rust-chip-select-and-data-direction)
 when esp-hal or esp-emu changes.** Compare the stock controller CS0
@@ -108,9 +113,10 @@ the [emulator captures](evidence/README.md).
   16-, 24- and 32-bit slots. With a known input word, check which bits
   survive 16-bit capture in 32-bit slots with RX_LEFT_ALIGN set and
   cleared. Stimulate each microphone opening separately
-  to check channel mapping, polarity and analogue gain steps. With the
-  microphones quiet, play a distinct signal and compare ADC slots with
-  DAC reference insertion disabled and enabled.
+  to check channel mapping, polarity and analogue gain steps. With quiet
+  microphones repeat the [duplex comparison](audio-clocks.md#duplex-comparison)
+  at 32 and 64 clocks per frame. Capture both data lines against LRCK,
+  vary DAC gain and mute and measure reference position and delay.
 - **Audio output** — use a stereo pattern with left-only, right-only,
   in-phase and opposite-phase samples. Record I²S, check each headphone
   channel against its source and compare the speaker output with the
