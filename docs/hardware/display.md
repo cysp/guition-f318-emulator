@@ -17,13 +17,40 @@ to the same addresses follow a GIP selection (pp. 141–145, 253–255).
 That distinguishes programmed resolution from capacity. The panel's
 mounted orientation and visible origin remain unknown.
 
-The model counts nonzero-page writes without applying resolution.
-It accepts only RGB565. Page 190 specifies an 18-bit power-on and
-hardware-reset default and retains COLMOD on software reset. The model
-currently requires a fresh format selection after either reset.
-Compare [SPI routing and pixel probes](../experiments/display.md)
-with the [guest transcript](../verification.md#esp-idf-observations)
-before inferring a display fault from an image.
+On Command2, D0 = 0x91 supplies X bit 8 and Y bits 10–8.
+D1 and D2 supply the low bytes. Both 0x68 values give 0x168 (360).
+The reset triple 91 68 86 gives 360 × 390. These are source and gate
+settings. The address tables still describe 360 × 390 RAM. The model
+counts vendor writes without changing the window, memory or preview.
+The [factory and GUITION traces](../experiments/display.md#resolution-and-addressing)
+leave the mirror origin with 360 gates unresolved. Keep that question
+open for [measurement](../measurements.md#display-and-controls).
+
+## Addressing and reset
+
+Sitronix pp. 118–120 and 172–175 give the inclusive memory ranges.
+With MADCTL.MV clear, columns run through 359 and rows through 389.
+With MV set, columns run through 389 and rows through 359. Exchange
+the axes before reflecting X about the 360-column width (MX) or Y
+about the 390-row height (MY). Changing these bits affects subsequent
+writes. Existing pixels stay at their RAM addresses.
+
+The reset tables distinguish three cases (pp. 153, 173–176, 184, 190).
+The table gives the default address window, starting at zero.
+Firmware can replace it with CASET and RASET.
+
+| Event | Last column / row | MADCTL | COLMOD |
+| --- | --- | --- | --- |
+| Power on | 359 / 389 | 0 | 18-bit |
+| GPIO18 hardware reset | 359 / 359 | 0 | 18-bit |
+| SWRESET | 359 / 389 or 389 / 359 with MV | Retained | Retained |
+
+The part follows the hardware-reset row entry 0x0167 on p. 174 even
+though power-on uses 0x0185. Both resets preserve display memory.
+The model starts with zeros for reproducibility. Sitronix describes
+power-on RAM as random. Only RGB565 writes
+are implemented. Select that format after power-on or hardware reset.
+Reset delays are not enforced.
 
 ## From transfer to preview
 
@@ -39,9 +66,9 @@ before inferring a display fault from an image.
    asserted. An aborted write leaves completed pixels intact.
 3. **Determine visibility.** The preview goes blank when the panel sleeps,
    the display turns off, reset goes low on GPIO18 or the backlight turns
-   off on GPIO7. Display memory survives all four events. Reset restores
-   command defaults. The backlight is either on or off. A nonzero PWM duty
-   cycle turns it on, as does a digital high when PWM is inactive.
+   off on GPIO7. Display memory survives all four events. The backlight is
+   either on or off. A nonzero PWM duty cycle turns it on, as does a
+   digital high when PWM is inactive.
 4. **Render rows 0–359.** INVON shows source colours and INVOFF complements
    them. The row offset and colour polarity are provisional. The viewer
    clips the square image to a circle.

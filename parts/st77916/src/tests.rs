@@ -122,6 +122,79 @@ fn reject_broken_transfers_and_bound_storage() {
 }
 
 #[test]
+fn writes_cross_the_preview_edge_without_wrapping() {
+    let mut p = panel();
+    // A two-column window spans the last visible row and the first hidden one.
+    cmd(&mut p, 0x2a, &[0, 9, 0, 10]);
+    cmd(&mut p, 0x2b, &[1, 103, 1, 104]);
+    cmd(&mut p, 0x2c, &[0xf8, 0]);
+    cmd(&mut p, 0x3c, &[7, 224, 0, 31, 0xff, 0xff]);
+    let hidden = 360 * 360 + 9;
+    assert_eq!(&p.gram[hidden..hidden + 2], &[0x001f, 0xffff]);
+    let row = p.render().unwrap();
+    assert_eq!(&row[..4], &[103, 1, 1, 0]);
+    assert_eq!(&row[44..52], &[255, 0, 0, 255, 0, 255, 0, 255]);
+
+    // MY maps addresses 29 and 30 to RAM rows 360 and 359.
+    cmd(&mut p, 0x36, &[0x80]);
+    cmd(&mut p, 0x2b, &[0, 29, 0, 30]);
+    cmd(&mut p, 0x2c, &[0, 1, 0, 2, 0, 3, 0, 4]);
+    let visible = 359 * 360 + 9;
+    assert_eq!(&p.gram[hidden..hidden + 2], &[1, 2]);
+    assert_eq!(&p.gram[visible..visible + 2], &[3, 4]);
+}
+
+#[test]
+fn pin_reset_shortens_the_default_window_without_clearing_hidden_rows() {
+    let mut p = panel();
+    // Set only CASET. The default RASET ends at 389 on power-up.
+    cmd(&mut p, 0x2a, &[0; 4]);
+    cmd(&mut p, 0x2c, &[0xff; 390 * 2]);
+    assert_eq!(p.gram[389 * 360], 0xffff);
+    assert_eq!(p.unsupported, 0);
+
+    p.on_pins(128, 0);
+    p.on_pins(128 | (1 << 18), 1);
+    cmd(&mut p, 0x11, &[]);
+    cmd(&mut p, 0x3a, &[0x55]);
+    cmd(&mut p, 0x2a, &[0; 4]);
+    cmd(&mut p, 0x2c, &[0; 361 * 2]);
+    assert_eq!(p.gram[359 * 360], 0);
+    assert_eq!(p.gram[360 * 360], 0xffff);
+}
+
+#[test]
+fn software_reset_keeps_orientation_and_format_but_resets_the_window() {
+    let mut p = panel();
+    cmd(&mut p, 0x36, &[0x60]); // MV and MX
+    cmd(&mut p, 0x2a, &[0, 101, 0, 103]);
+    cmd(&mut p, 0x2b, &[0, 141, 0, 142]);
+    cmd(&mut p, 0x2c, &[0xf8, 0]);
+    cmd(&mut p, 1, &[]);
+    assert!(!p.lit());
+    assert_eq!(p.gram[101 * 360 + 218], 0xf800);
+
+    // Default MV window is 390 columns wide. Continue into column 389
+    // and then the next page, with no new MADCTL or COLMOD command.
+    cmd(&mut p, 0x11, &[]);
+    cmd(&mut p, 0x2c, &[0x07, 0xe0]);
+    assert_eq!(p.gram[359], 0x07e0);
+    cmd(&mut p, 0x3c, &[0; 388 * 2]);
+    cmd(&mut p, 0x3c, &[0, 31, 0xff, 0xff]);
+    assert_eq!(p.gram[389 * 360 + 359], 31);
+    assert_eq!(p.gram[358], 0xffff);
+
+    p.on_pins(128, 0);
+    p.on_pins(128 | (1 << 18), 1);
+    cmd(&mut p, 0x11, &[]);
+    cmd(&mut p, 0x3a, &[0x55]);
+    cmd(&mut p, 0x2c, &[0xff, 0xe0]);
+    assert_eq!(p.gram[0], 0xffe0);
+    assert_eq!(p.gram[389 * 360 + 359], 31);
+    assert_eq!(p.unsupported, 0);
+}
+
+#[test]
 fn blanking_reset_and_te() {
     let mut p = panel();
     cmd(&mut p, 44, &[248, 0]);
