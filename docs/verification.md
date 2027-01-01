@@ -405,54 +405,115 @@ physical hardware.
 
 [pcm]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/PART_ABI.md#L478-L511
 
+#### Packed 24-bit stereo
+
+The same five configurations run in each direction. Use separate boots
+for `T` (TX) and `A` (duplex control then RX), followed by `Q`. For raw
+traces add `--cosim-log trace.jsonl --cosim-log-filter BusRequest,BusReply,GpioLevel,I2sFormat,I2sOut,I2sIn`.
+The diagnostic uses the [board data directions](hardware.md#audio-wiring)
+and leaves MCLK off the pads. These are emulated readings.
+
+**Storage and clocks.** [S31 TRM v0.3][tx-trm] tables 30.5-1/2
+(pp. 1112–1114) and [30.5-8/9][rx-trm] (pp. 1122–1123) distinguish
+GDMA/FIFO packing from serial alignment. In both directions BITS_MOD=23
+with 24_FILL_EN clear means three bytes. At 32 clocks per slot TX
+left alignment adds low zeros and RX left alignment retains the high
+24 bits. Neither operation adds a fourth byte to memory.
+ESP-IDF 6.1 [sizes DMA][dma] by valid bytes per active channel.
+Use [96 frames][frames] (a multiple of three) and [384 × Fs][clock]
+for 24-bit data. At 16 kHz this gives nominal 6.144 MHz MCLK and BCLK
+divisors 8 and 6. The driver checks MCLK multiple divisibility by three for a 24-clock
+slot even though its diagnostic names the data width.
+
+**Transport.** Both directions reported 24 bits and stereo at 16 kHz
+in both slot configurations. Changing just the slot produced no new
+[format][layout]. [Frame][frame] reads and writes the high three bytes
+of a signed, left-aligned 32-bit value. The [codec](hardware.md#codec-controls)
+decodes each serial word length independently. No converter resolution
+or physical clock accuracy follows from this.
+
+**Duplex control.** In a disposable guest open both channels together
+at 24/32, set 0x20 and 0x40 to zero and GPIO49 high. Alternate a burst
+and a settled read twice. HP_SYS_CLKRST I2S0 TX/RX CTRL0 read
+`00000031`/`00000831`, DIV_CTRL0 both `08bc0401`. Both writes,
+all 3,360 mono samples, both reads (CRC `004f601b`) and sync 81 matched.
+Then set bit 16 of both CONF registers after initialisation, before
+[enabling][ll]. TX/RX CONF changed from `40a8f21c`/`00a8b404` to
+`40a9f21c`/`00a9b404`. The tables specify 32 bits with fill enabled,
+but esp-emu 1.7.0 still reported 24 and passed the same packed bytes.
+This deliberately leaves the driver buffers unchanged to isolate the
+flags. A part cannot recover the distinction. Only fill-clear is tested
+in CI.
+
+**48 kHz boundary.** In separate TX and RX boots keep only 24/32.
+Request 681 then 684 DMA frames, size the stimulus and write to the
+requested count, wait 70 ms per burst and drain sixteen 256-frame
+buffers per ADC setting. The driver capped 684 at 682. A 4,104-byte
+write continued after 4,092 bytes in the next descriptor. Repeating TX
+with the [raw recorder](#playback-in-32-bit-slots) gave identical stereo
+bytes (10,215 and 10,912 total frames). Every mono sample matched.
+RX sent 4,092 bytes three times then 2,124 to establish its 50 ms lead.
+Every packet contained whole frames and all six read CRCs matched the
+tones. The 4,096-byte TX protocol bound is also our RX packet budget.
+
+[dma]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_i2s/i2s_common.c#L624-L662
+[frames]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_i2s/include/driver/i2s_common.h
+[clock]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_i2s/i2s_std.c#L30-L89
+[ll]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_i2s/esp32s31/include/hal/i2s_ll.h#L694-L716
+[frame]: https://github.com/espressif/esp-emulator/blob/v1.7.0/esp-part/src/lib.rs#L554-L596
+[rx-trm]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=1122
+
 #### Playback in 32-bit slots
 
-Send `T` instead of `A` in a fresh session, then `Q`. Expect fourteen TX
+Send `T` instead of `A` in a fresh session, then `Q`. Expect 23 TX
 lines, sync 84 and sync 81. The [test](../tests/firmware/diagnostic.test.ts)
 compares the guest CRC and write length with an independent buffer, then
 checks every stereo byte in trace order and every mono WAV sample.
 The following readings are from ESP-IDF 6.1 and esp-emu 1.7.0 on Apple Silicon,
 I²S0 stereo at 16 kHz, GPIO45 DOUT, GPIO44 BCLK and GPIO46 WS.
 
-| Data / slot | TX_CONF | TX_CONF1 | BCLK divisor | TX format bits | Bytes / 64 frames | CRC32 |
+| Data / slot | TX_CONF | TX_CONF1 | BCLK divisor | TX format bits | Bytes / burst | CRC32 |
 | --- | --- | --- | ---: | ---: | ---: | --- |
 | 16 / 16 | 00e8f214 | 787bc00f | 8 | 16 | 256 | 872f9f03 |
 | 16 / 32 | 0068f214 | f8fbc01f | 4 | 16 | 256 | 872f9f03 |
+| 24 / 24 | 00e8f214 | b8bdc017 | 8 | 24 | 576 | 5af66b85 |
+| 24 / 32 | 00a8f214 | f8fdc01f | 6 | 24 | 576 | 5af66b85 |
 | 32 / 32 | 0068f214 | f8ffc01f | 4 | 32 | 512 | e7984c02 |
 
 The [driver][tx-driver] sizes DMA from data bits. The [HAL][tx-hal]
 sets both widths. Decode TX_CONF1 bits 18–14, 31–27 and 8–0 plus one
 for valid bits, slot clocks and WS width. TX_CONF has MSB shift and
 left alignment set. Its BCK divider field plus one gives the divisors
-above. The [S31 TRM pre-release v0.3][tx-trm] pp. 1112–1114 specifies
-low zero padding. The [part ABI][pcm] reports containers. Widening only
-the slot produced no new TX format message. Each running channel sent
-64 frames every 4 ms, with gaps on teardown and restart.
+above. With [packed data](#packed-24-bit-stereo)
+the cadence was 96 frames about every 6 ms. The controls retained 64
+frames every 4 ms. Allow gaps at channel restart.
 
-For each row, address 0x10 acknowledged 0x40 = 0x60 then 0x80. The
-first left word arrived as `34 12` or `ef cd 34 12`. With that word in
-both channels the [speaker](hardware.md#speaker-and-headphones) gave
-4660 except when both data and DAC words were 32 bits, which gave 4661.
-Two −1 words at 32/32 gave −1 with the 16-bit DAC and zero with the
-32-bit DAC. The original part silenced the second burst and stopped
-exporting samples at 32/32. Forcing truncation before gain also failed
-with both widths set to 32.
+For each row address 0x10 acknowledged DAC register 0x40 = 0x60,
+0x00 then 0x80. The first left word arrived as `34 12`, `cd 34 12`
+or `ef cd 34 12`. With that word in both channels the
+[speaker](hardware.md#speaker-and-headphones) gave 4661 when both
+data and DAC had at least 24 bits. Otherwise it gave 4660. Restoring the
+old part silenced burst 2. Dropping the low byte at the 24-bit DAC
+gave −4515 instead of −4514 on burst 8. Keeping all 32 bits for
+`0xfffe8001` gave −1 instead of −2 in the part test. Restoring the
+mask passed both checks.
 
-Bursts 7–11 keep 32/32 and test DAC1 +20 dB, linked gain,
+Bursts 16–20 keep 32/32 and test DAC1 +20 dB, linked gain,
 DAC2 mute, unity with GPIO49 low and restoration high. For example,
 0x1c000 and 0x2c000 at linked gain give (18 + 28) / 2 = 23.
 PA shutdown leaves the stereo bytes unchanged.
 
-**DAC source selection.** Bursts 12–14 keep the same stereo bytes
+**DAC source selection.** Bursts 21–23 keep the same stereo bytes
 and unity gain. The codec acknowledged 0x44 writes of 0x20, 0x10 and
 0x00. For the first two frames (left only, then right only), the
 speaker gave (0, −9029), (4661, 0) and (2330, −4514) respectively.
-Ignoring bit 5 gave 2330 instead of 0 on burst 12. Ignoring bit 4
-gave 2330 instead of 4661 on burst 13. Both passed after restoration.
+Ignoring bit 5 gave 2330 instead of 0 on the first copy. Ignoring bit 4
+gave 2330 instead of 4661 on the second copy. Both passed after restoration.
 The [GUITION speaker test](guition.md#speaker) and V1.0 music player
 both wrote zero to 0x44, so neither exercises the copy settings.
 
 **Separate recorder controls.** At 48 kHz, repeat just the 32/32 pair
+(16- and 32-bit DAC settings, enlarge the burst buffer first)
 with three DMA descriptors, 70 ms settling and 511 then 512 frames
 per write and requested descriptor. ESP-IDF limited descriptors to
 511 frames (4088 bytes). The 4096-byte write continued in the next
@@ -474,11 +535,10 @@ slot lasts 32 clocks.** With 32-bit receive data it stores four bytes per sample
 In esp-emu 1.7.0 the codec sees the storage width in [`I2sFormat.bits`][layout].
 The message carries no separate slot width or alignment flag.
 
-The same `A` command reopens I²S0 for receive only. At 16 kHz, keep WS
-low for 32 clocks and high for 32. Vary the ESP-IDF data width and
-the [ES8389 ADC word length](hardware.md#microphones) independently.
-Read the data and slot widths back from `RX_CONF1`. Each of the four
-`RX` lines includes the CRC32 of the sixth 256-frame buffer. The
+The `A` command reopens I²S0 for receive only. For each row below
+set the [ADC word length](hardware.md#microphones) to 16, 24 then 32.
+The fifteen `RX` lines give RX_CONF and RX_CONF1, byte count and CRC32
+of the sixth 256-frame buffer. Decode the fields as for TX. The
 [test](../tests/firmware/diagnostic.test.ts) generates the expected
 interleaved bytes independently, allowing any starting phase of the
 16-frame cycle. This cannot establish absolute polarity. Shifting by
@@ -497,12 +557,28 @@ copy, TDM and DAC reference insertion off.
 | --- | --- | ---: | --- |
 | 16 / 16 | `787bc00f` | 4 | `28b0ea0e` |
 | 16 / 32 | `f8fbc01f` | 4 | `28b0ea0e` |
+| 24 / 24 | `b8bdc017` | 6 | `004f601b` |
+| 24 / 32 | `f8fdc01f` | 6 | `004f601b` |
 | 32 / 32 | `f8ffc01f` | 8 | `af2dcaae` |
+
+At 24/24 and 24/32 RX_CONF read `00e8b404` and `00a8b404`.
+±10,000 arrived as `00 10 27` and `00 f0 d8` at all three ADC settings.
+Before the fix no packed input was sent (1,536 zeros, CRC `6c1ce17e`).
+Selecting the 24-bit ADC with 16-bit storage sent explicit zeros instead.
+
+**Low-byte control.** Replace packed tone generation after the normal
+pacing calculation with a little-endian counter starting at `123456`
+hex and its 24-bit complement. Increment per frame across polls from
+each RX format. In the full matrix with the first 24 bytes also printed,
+all six windows matched contiguous frames in the 10,032-frame trace.
+The first started at `123956` (CRC `159e75b7`). After reopening at
+24/32 the first started at `124e7a` (`78e3eca5`). Compare within each
+read. The queue can discard frames at restart.
 
 With a 16-bit ADC word, widening only the slots preserved both tones.
 For example, +10,000 and −10,000 arrived as `2710` and `d8f0` in
 16-bit storage and `27100000` and `d8f00000` in 32-bit storage.
-The original part rejected four-byte containers and sent no `I2sIn`.
+Before 32-bit capture support the part rejected four-byte containers and sent no `I2sIn`.
 The guest read 2,048 zero bytes (`f1e8ba9e`). With two-byte containers
 and a 32-bit ADC word the part sent explicit zeros (`efb5af2e` for
 1,024 bytes). These were separate format checks in the codec.
@@ -515,7 +591,7 @@ guest's first 16 frames and full buffer CRCs matched (`2f7c0886` and
 left the delivered bytes unchanged. The part cannot test which half
 of a physical 32-bit slot the receiver would retain.
 
-Restoring the original part failed the four-case test on the 32-bit
+Restoring that version failed the original four-case test on the 32-bit
 ADC setting. Moving the tones into the low half of the 32-bit samples
 also failed (`76ac22c4`). Restoring MSB alignment passed.
 
