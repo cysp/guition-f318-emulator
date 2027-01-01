@@ -36,7 +36,7 @@ because the build replaces `dist/`.
 | Host or shared protocol | `npm run build` | `npm test` and `npm run diagnostic`. Add `npm run installed` for process or packaging changes and `npm run browser` for viewer traffic |
 | Web client | `npm run build` | `npm run browser` |
 | Diagnostic firmware or toolchain | `npm run guests` | `npm run diagnostic` and each suite that uses the changed image |
-| Factory behaviour or reference data | Set up V1.0 and rebuild any changed runtime | `npm run factory` with Chrome |
+| Factory behaviour or reference data | Set up V1.0 and rebuild any changed runtime | `npm run factory` with Chrome. For [full WAV playback](#factory-psram), also run `npm run factory:media` |
 
 For a regression, reproduce the failure, apply the fix and rerun the same
 test with unchanged expectations. Distinguish the input the host submitted,
@@ -656,9 +656,45 @@ of the same V1.0 image and the blank read-only card in slot 0 for each
 On Apple Silicon with esp-emu 1.7.0, all four boots reported the requested
 size and `SPI SRAM memory test OK`. The [reference regions](../tests/firmware/references.ts)
 matched `clock.png` and `start.png` (25 minutes) byte for byte each time.
-The guest reported `Psram cache size` of 716 KB at 8 MiB and 3072 KB at
-16 and 32 MiB. This short path cannot establish the installed capacity
-or the memory needed for sustained media playback.
+
+**Playback and replay.** Run `npm run factory:media` locally with the
+same V1.0 image. The [test](../tests/firmware/media.test.ts) uses a fresh
+[WAV card](#factory-music-playback) for each size. After the first **B**
+turn and the `Playing` message, wait 3,300 virtual ms. Turn **B** three
+more times, waiting 3,300 ms after each. Swipe up, select the clock at
+(180, 40) and turn **B** again.
+
+In separate captures in the same 16, 8, 32, 16 MiB order as above, the
+first turn played only part of the 98,304-frame track, then the I²S
+stream carried zeros. The second turn continued at the next sample.
+The third produced a second `Playing` message and restarted at frame
+zero. The fourth finished the replay. These are observed active frame
+counts, grouped by dial pulse. The test allows the split point to vary.
+
+| PSRAM | Boot cache (KB) | Boot `Used psram` | Turns 1 + 2 | Turns 3 + 4 |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 MiB | 716 | 7844928 | 60,160 + 38,144 | 59,136 + 39,168 |
+| 16 MiB | 3072 | 10257472 | 60,160 + 38,144 | 59,136 + 39,168 |
+| 32 MiB | 3072 | 10257472 | 59,136 + 39,168 | 59,136 + 39,168 |
+
+At 16 MiB, waiting 5,800 ms without a second turn still gave only
+60,160 active frames. In a separate two-turn comparison, the raw I²S
+recorder matched all 749,568 frames of the codec trace, including silence.
+Both full 16 MiB runs produced byte-identical mono WAVs.
+
+At every size the two passes matched the source PCM in order and the
+[speaker mix](hardware.md#speaker-and-headphones) matched sample by sample.
+Only stereo zeros delimit silence because opposite channels cancel in mono.
+Flipping the low bit of the last left sample on the card failed at I²S
+frame 98,303 with unchanged expectations. Restoring the card passed.
+
+The returned-menu digest uses the same three icon regions as the clock
+swipe. Visual inspection at 16 MiB showed the music selection and an
+unselected clock. The side icons matched the original menu. All four
+captures agreed and the next turn produced the original 25-minute timer
+region. No allocation failure appeared in serial output. The card lacked
+the optional font and MJPEG assets. Boot counters cannot establish peak
+memory demand, installed capacity or the cause of the playback pauses.
 
 [psram]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/CLI.md#psram-size
 
