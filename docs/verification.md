@@ -638,9 +638,14 @@ enable bit 24/7 at 0x20583034/0x20583040 respectively.
    set it again. Finally reset the pin. The selector affects all six
    pads, so these writes belong only in the isolated experiment.
 3. Rebuild for each [guest slot](#can-the-same-pins-select-either-slot).
-   Use card A read-only on each slot and omit `--sd` for the empty run.
-   Use the [native launcher](../tests/firmware/native.ts) with USB Serial/JTAG.
-   Filter `GpioLevel` by pin (the trace uses `part: "*"`).
+   Use the [native command](#native-control) with `--console usb-jtag`
+   and `--cosim-log trace.jsonl --cosim-log-filter GpioLevel`. Replace
+   the blank card with [card A](../tests/firmware/diagnostic.test.ts)
+   (`sdImage(0).card`). For each guest independently run
+   `--sd card.img,ro,slot=0`, then `--sd card.img,ro,slot=1`, then omit
+   `--sd`. The [test launcher](../tests/firmware/native.ts) fixes slot 0
+   and needs `card: null` for an empty socket.
+   Filter by pin (the trace uses `part: "*"`).
    Count high intervals within 0.1 ms of the requested
    width. Each pin yielded **2, 0, 2, 2, 2** pulses across the five bursts.
    The input-only interval stayed high. The writes alone produced no train.
