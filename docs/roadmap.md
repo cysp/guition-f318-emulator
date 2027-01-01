@@ -4,22 +4,17 @@
 
 ### Priority order
 
-1. **Check flash isolation across resets.** Run ESP-IDF’s [NVS blob example][nvs]
-   in two [sessions](architecture.md#session-lifetime). It appends an array
-   entry on boot. Look for one entry initially, two after chip reset and
-   one after restart. Verify the other session and original image are
-   unchanged. The existing ring counters only establish peripheral lifetime.
-2. **Test card replacement and recovery.** Extend the [slot 0 read](verification.md#sdmmc)
+1. **Test card replacement and recovery.** Extend the [slot 0 read](verification.md#sdmmc)
    to run again on command. [Eject][sd] the card, check for an error and
    a serial reply, then insert a different read-only image. Reinitialise
    and require the second image’s CRC at the same sectors. This detects
    stale reads that a reboot with the same card would hide.
-3. **Check light sleep and wake.** Start with the [ESP-IDF example][sleep]
+2. **Check light sleep and wake.** Start with the [ESP-IDF example][sleep]
    and a timer. Add GPIO2 low as a wake source, compare dial B with dial A
    and require the wake cause, release and a subsequent UART0 response.
    [S31 wake support][wake] varies by source. Compare virtual sleep
    durations and leave current measurements for hardware.
-4. **Check factory media playback at different memory sizes.** Repeat the
+3. **Check factory media playback at different memory sizes.** Repeat the
    [factory playback](verification.md#factory-music-playback) at the
    [three PSRAM sizes](verification.md#factory-psram) through track end,
    replay and return to the menu. Check sample continuity, allocation
@@ -50,7 +45,6 @@ Before adding viewer controls, define how to pause command submission,
 handle outstanding input and recover control after a halt. A timed-out
 turn can still reach the guest on resume.
 
-[nvs]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/examples/storage/nvs/nvs_rw_blob/main/nvs_blob_example_main.c#L83-L130
 [sd]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [sleep]: https://github.com/espressif/esp-idf/tree/fff9895c82d744c7237be8847347bdd1b07c6643/examples/system/light_sleep
 [wake]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/FEATURES.md#L132

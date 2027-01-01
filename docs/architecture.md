@@ -52,8 +52,9 @@ when it detects a rewind.
 ## Session lifetime
 
 A [session](../host/session.ts) reads the selected image once. Each emulator
-process gets private flash and card copies. The host reads the native control
-port from stderr and opens one loopback connection.
+process gets private flash and card copies. [Flash writes](verification.md#flash-isolation)
+live in the emulator process and survive a chip reset. The host reads the
+native control port from stderr and opens one loopback connection.
 
 The [control protocol](../host/control.ts) has no request IDs. The host sends
 one command at a time and discards the connection on malformed framing,

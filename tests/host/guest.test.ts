@@ -1,18 +1,63 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Session, type Machine } from "../../host/session.ts";
 import { diagnostic, want, image } from "../firmware/diagnostic.ts";
 
-async function until(m: Machine, record: string) {
+async function until(m: Machine, record: string, start = 0) {
   const limit = Date.now() + 8000;
-  while (!m.serial.includes(record)) {
+  while (!m.serial.includes(record, start)) {
     if (Date.now() > limit)
       throw Error(record + " missing " + m.serial.slice(-500) + m.diagnostics.slice(-300));
     await sleep(10);
   }
 }
+
+async function checkNvsBoot(
+  m: Machine,
+  reset?: { command: "reset" | "reset --soft"; previous: number[] },
+) {
+  // Resets append to the same UART stream. Only inspect this boot.
+  const start = reset ? m.serial.length : 0;
+  if (reset) await m.command(reset.command);
+  await until(m, "Blob operations completed.", start);
+
+  const boot = m.serial.slice(start);
+  assert.doesNotMatch(boot, /^E \(\d+\) /m);
+  const previous = reset?.previous ?? [];
+  const entries = [...boot.matchAll(/nvs_blob_example: Array\[(\d+)\] = (\d+)\r?$/gm)];
+  assert.deepEqual(
+    entries.map((entry) => Number(entry[1])),
+    Array.from({ length: previous.length + 1 }, (_, i) => i),
+  );
+  const values = entries.map((entry) => Number(entry[2]));
+  assert.deepEqual(values.slice(0, -1), previous);
+  return values;
+}
+
+void test("NVS survives chip resets, stays private and starts fresh on restart", async (t) => {
+  const path = ".local/nvs-build/merged-binary.bin";
+  const original = readFileSync(path);
+  const first = new Session(path);
+  const second = new Session(path);
+  t.after(async () => {
+    await Promise.all([first.stop(), second.stop()]);
+    assert(readFileSync(path).equals(original), "source firmware changed");
+  });
+
+  const a = await first.restart();
+  const a1 = await checkNvsBoot(a);
+  const a2 = await checkNvsBoot(a, { command: "reset", previous: a1 });
+
+  const b = await second.restart();
+  const b1 = await checkNvsBoot(b);
+  await checkNvsBoot(a, { command: "reset --soft", previous: a2 });
+  const b2 = await checkNvsBoot(b, { command: "reset", previous: b1 });
+  await checkNvsBoot(await first.restart());
+  await checkNvsBoot(b, { command: "reset", previous: b2 });
+});
 
 async function checkRing(m: Machine, frames: number) {
   // The strip exposes RGB by pixel index, independently of the guest’s GRB payload.
