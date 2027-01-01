@@ -14,24 +14,15 @@ ordinary unmodified firmware.
 
 ### Display and input
 
-Start with touch configuration. The [separate reset probe](experiments/display.md#separate-resets)
-provides a control for touch recovery, shared bus access and retained
-display pixels.
-
-1. **Touch.** Compare [register descriptions](hardware/inputs.md#touch).
-   Vary 0xED, 0xEE and 0xFA independently. Check ACK, readback, pulse
-   width, coherent split reads and [short taps](experiments/touch.md#short-taps)
-   with polling and IRQs. Identify variant-specific sleep and gesture
-   controls before assigning semantics.
-2. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
+1. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
    Sweep contact widths, spacing, reversals and overlaps in virtual time.
    Compare GPIO edges and [decoder counts](experiments/input.md#comparing-the-decoders)
    separately from [interactive scheduling](architecture.md#timing-and-ownership).
-3. **Timing and visibility.** Compare TE modes and scanline settings,
+2. **Timing and visibility.** Compare TE modes and scanline settings,
    sleep delays, blanking and PWM handover. Log requested pulses,
    guest edge timestamps and retained pixels. Separate polling jitter
    from the controller's programmed period.
-4. **More display commands.** Start with vertical scrolling (33h and
+3. **More display commands.** Start with vertical scrolling (33h and
    37h). Use fixed bands and a wrapped row marker with areas totalling
    390 lines (Sitronix pp. 178, 185–186). Compare RDDIM and the visible
    rows while retaining RAM. Then test RAMRD and RAMRDC against known

@@ -29,17 +29,56 @@ working and eliminated report reads. GUITION displayed “Touch
 initialization failed”. V1.0 logged `Read version failed` and still
 reached `BOOT_FINISHED`. The dial opened the timer but touch had no effect.
 
-The [CST816S register description][registers] names ChipID without
-specifying a value. Page 3 gives a default 1 ms low pulse (0xED)
-and 10 ms normal scan period (0xEE). Varying only pulse width to
-0.1 or 20 ms preserved both long gestures. Factory reads followed
+Starting from the [normal scan defaults](../hardware/inputs.md#normal-scanning),
+varying only pulse width to 0.1 or 20 ms preserved both long gestures.
+Factory reads followed
 the three pulse requests by 0.621, 13.621 and 3.621 ms at all three
 widths. Even the shortest pulse worked when the read came later.
 The trace timestamps show virtual bus activity. They cannot establish
 when an interrupt handler ran.
 Neither guest accessed 0xED, 0xEE or the IRQ controls at 0xFA.
-Keep the default timing of the [model](../../parts/cst816/src/lib.rs) unchanged pending
-[physical checks](../measurements.md).
+
+## Configuration probe
+
+On Apple Silicon with esp-emu 1.7.0, a disposable copy of the [ESP-IDF
+diagnostic](../../firmware/diagnostic/main/main.c) used the same 100 kHz
+touch bus and GPIO8 falling-edge handler. The baseline
+(`2f64f55`) NACKed all 28 configuration transactions. On the rebuilt
+board 26 ACKed. Both unmodified guests
+reproduced the long gesture and all three short-tap outcomes below.
+
+To repeat, add serial commands after `ready` for two-byte
+`i2c_master_transmit` writes and `i2c_master_transmit_receive` reads
+(one register byte, then one result byte or five from 0x02). Log the
+return code, bytes and `edges[8]` even on errors. Rebuild the copy with
+the settings in [tools/idf.sh](../../tools/idf.sh). Use USB Serial/JTAG,
+the trace filter below and a fresh flash copy. Wait for each sync reply
+and another 10 ms. Read ED/EE/FA together with a separate poll of
+0x02 on each readback. Match replies by correlation ID. Values below are hex.
+
+1. Read ED/EE/FA (0A/01/20). Write ED=01, read back and press (261,151).
+   After 45 ms the pixel was white and the poll returned `01 01 05 00 97`.
+   Write EE=03, read back, move to (152,267) and poll after 75 ms.
+   The two low requests were 100 µs each. The second report was
+   `01 00 98 01 0b`.
+2. Write FA=00 and read back. Move to (303,54), poll after 75 ms,
+   release and poll after 55 ms. Reads returned `01 01 2f 00 36` and
+   five zeros. The edge count stayed at two.
+3. Write FA=20, press (261,151), poll after 65 ms and write FA=40.
+   Hold for 110 ms, poll, release and poll after 60 ms. Five periodic
+   requests ran from 1050.02 to 1170.02 ms at 30 ms intervals. Release
+   updated the poll without a release IRQ.
+4. Write FA=60, press (152,267) for 90 ms, release and poll after 60 ms.
+   Four requests included release. Write ED=C8 then EE=01, press
+   (261,151), poll after 105 ms, release and poll after 60 ms. Seven
+   20 ms requests began 20 ms apart. The last covered release. Polling
+   saw zero contacts while the IRQ-driven guest still reported down.
+5. Write EE=00 and FA=80. Both NACKed and readback stayed C8/01/60.
+   Hold GPIO9 low for 20 ms, raise it and wait 120 ms. Readback returned
+   to 0A/01/20 and the guest answered Q.
+
+The [part tests](../../parts/cst816/src/lib.rs) place scans inside split
+reads and check exact boundaries independently of guest scheduling.
 
 ## Short taps
 
@@ -89,10 +128,10 @@ and schedule. They give no minimum reliable tap duration on hardware.
    per run, keeping the final delay fixed.
 5. In a disposable checkout change one thing in the CST816 part per
    run, rebuilding with `npm run build`. Change the 0xA7 reply byte
-   or return `Some(reply)` there before setting ACK. In `poll`, change
-   the pulse width in ns or replace the final `Some(play(...))` with
-   `None` **after** updating `reported`. For the phase test set
-   `self.next = ((now + 5_000_000) / 10_000_000 + 1) * 10_000_000 - 5_000_000;`.
+   or return `Some(reply)` there before setting ACK. Change
+   the default width in 0.1 ms units or replace the final `Some(play(...))` with
+   `None` **after** updating `reported`. For the phase test compare
+   `(now + 5_000_000) / period == (last + 5_000_000) / period` in `poll`.
    The unchanged [factory timer test](../../tests/firmware/factory.test.ts)
    passed, failed at the `touch` screenshot with pulses suppressed,
    then passed with the byte-identical restored Wasm.
@@ -104,6 +143,5 @@ and schedule. They give no minimum reliable tap duration on hardware.
 
 [board]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L74-L113
 [driver]: https://github.com/espressif/esp-bsp/blob/ab5696c61e761b272a163740f94b0e5720c3dde4/components/lcd_touch/esp_lcd_touch_cst816s/esp_lcd_touch_cst816s.c#L194-L204
-[registers]: https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf
 [idf]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/gpio_reg.h#L1541-L1627
 [factory]: https://github.com/espressif/esp-idf/blob/0e6b480f858c69862ffb6001d96e9eef74599a6e/components/soc/esp32s31/register/soc/gpio_reg.h#L1541-L1627
