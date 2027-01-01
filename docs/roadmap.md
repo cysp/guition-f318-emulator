@@ -63,8 +63,10 @@ from the [emulator captures](evidence/README.md).
 
 - **USB** — verify [both data pairs](hardware.md#usb-c-orientation)
   by continuity. Record plug orientation, HID setting and enumeration
-  with the same data cable both ways. Compare the diagnostic's serial
-  reply with file transfer enumeration in the factory application.
+  with the same data cable both ways. Check serial replies with a
+  hardware-safe USB Serial/JTAG echo guest. Only after resolving the
+  [audio wiring](hardware.md#audio-wiring), compare file transfer
+  enumeration in the factory application.
 - **Display** — check [SPI2 D on GPIO11 and GPIO14](display.md#spi-routing)
   before and after touch bus setup with a hardware-safe guest. Compare
   [D3 on GPIO17 with touch reset on GPIO9](guition.md#display-and-touch)
