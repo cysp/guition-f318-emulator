@@ -44,15 +44,15 @@ function track(blocks: number) {
 }
 
 // Populate a private copy of the blank FAT16 volume built by tools/build.ts.
-// Cluster 2 holds MUSIC. TEST.WAV occupies consecutive clusters from 3.
-export function musicCard(blocks = 96) {
-  const { header, pcm } = track(blocks);
+// Cluster 2 holds MUSIC. Each equal-length WAV gets a contiguous chain.
+function volume(header: Buffer, files: Record<string, Buffer>) {
   const card = readFileSync("dist/resources/card.img");
   const sector = card.readUInt16LE(11);
   const cluster = sector * card.readUInt8(13);
   const fat = sector * card.readUInt16LE(14);
   const size = sector * card.readUInt16LE(22);
-  const root = fat + size * card.readUInt8(16);
+  const fats = Array.from({ length: card.readUInt8(16) }, (_, i) => fat + i * size);
+  const root = fat + size * fats.length;
   const music = root + 32 * card.readUInt16LE(17);
   assert.equal(card.toString("ascii", 54, 59), "FAT16");
   assert.equal(cluster, 2048);
@@ -65,19 +65,41 @@ export function musicCard(blocks = 96) {
     card.writeUInt32LE(bytes, offset + 28);
   }
 
-  const length = header.length + pcm.length;
-  const last = 2 + Math.ceil(length / cluster);
-  for (let base = fat; base < root; base += size) {
-    card.writeUInt16LE(0xffff, base + 4);
-    for (let i = 3; i <= last; i++) card.writeUInt16LE(i === last ? 0xffff : i + 1, base + 2 * i);
-  }
+  for (const base of fats) card.writeUInt16LE(0xffff, base + 4);
   entry(root, "MUSIC", 2);
   entry(music, ".", 2);
   entry(music + 32, "..", 0);
-  entry(music + 64, "TEST    WAV", 3, length);
-  header.copy(card, music + cluster);
-  pcm.copy(card, music + cluster + header.length);
-  return { card, pcm };
+
+  let first = 3;
+  let directory = music + 64;
+  for (const [name, pcm] of Object.entries(files)) {
+    const length = header.length + pcm.length;
+    assert.equal(pcm.length, header.readUInt32LE(40));
+    const last = first + Math.ceil(length / cluster) - 1;
+    for (const base of fats) {
+      for (let i = first; i <= last; i++)
+        card.writeUInt16LE(i === last ? 0xffff : i + 1, base + 2 * i);
+    }
+    entry(directory, name.padEnd(8) + "WAV", first, length);
+    const offset = music + (first - 2) * cluster;
+    header.copy(card, offset);
+    pcm.copy(card, offset + header.length);
+    first = last + 1;
+    directory += 32;
+  }
+  return card;
+}
+
+export function musicCard(blocks = 96) {
+  const { header, pcm } = track(blocks);
+  return { card: volume(header, { TEST: pcm }), pcm };
+}
+
+export function playerCard() {
+  const { header, pcm } = track(96);
+  const half = Buffer.alloc(pcm.length);
+  for (let i = 0; i < pcm.length; i += 2) half.writeInt16LE(pcm.readInt16LE(i) / 2, i);
+  return { card: volume(header, { TEST: pcm, HALF: half }), half, test: pcm };
 }
 
 // 0xa8 is 23 half-dB steps below unity. Both DACs use this gain.
@@ -103,7 +125,20 @@ function checkCadence(trace: Trace) {
   }
 }
 
-export function musicBursts(trace: Trace, wav: Buffer, pcm: Buffer) {
+export function musicFrameTime(trace: Trace, frame: number) {
+  let offset = 0;
+  for (const { part, msg, t_ns } of trace) {
+    if (part !== "codec" || !msg.I2sOut) continue;
+    offset += msg.I2sOut.pcm.length / 4;
+    if (frame < offset) {
+      const bufferEndMs = t_ns / 1e6;
+      return { bufferEndMs, startMs: bufferEndMs - ((offset - frame) * 1000) / 44100 };
+    }
+  }
+  assert.fail("missing I²S frame " + frame);
+}
+
+export function musicBursts(trace: Trace, wav: Buffer, pcm: Buffer, expectedMono = speakerSample) {
   checkCodecFormats(trace, 44100);
   checkCadence(trace);
   const { wire, speaker } = recording(trace, wav, 44100);
@@ -125,7 +160,7 @@ export function musicBursts(trace: Trace, wav: Buffer, pcm: Buffer) {
     start ??= frame;
     const source = active % (pcm.length / 4);
     assert.equal(stereo, pcm.readUInt32LE(4 * source), "I²S frame " + source);
-    assert.equal(mono, speakerSample(source), "speaker frame " + source);
+    assert.equal(mono, expectedMono(source), "speaker frame " + source);
     active++;
   }
   assert.equal(start, undefined, "expected silence after playback");

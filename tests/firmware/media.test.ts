@@ -1,35 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { checkMenu, factoryImage, playing, playMusic, swipeUp, tap, turn } from "./factory.ts";
+import {
+  checkMenu,
+  factoryImage,
+  musicTurns,
+  playing,
+  playMusic,
+  swipeUp,
+  tap,
+  turn,
+} from "./factory.ts";
 import { musicBursts, musicCard } from "./music.ts";
 import { delay, run, snap, type Trace } from "./native.ts";
 import { reference, region } from "./references.ts";
 
-function playbackBoundaries(trace: Trace) {
-  const boundaries = [];
-  let turns = 0;
-  let frames = 0;
-  for (const { part, msg } of trace) {
-    if (part === "codec" && msg.I2sOut) frames += msg.I2sOut.pcm.length / 4;
-    if (part === "dial" && msg.PulseDrive) {
-      assert.deepEqual(msg.PulseDrive, { pin: 2, first_level: false, widths_ns: [75000000] });
-      turns++;
-      if (turns <= 4) boundaries.push(frames);
-      else assert.equal(boundaries.length, 5, "expected swipe before clock turn");
-    }
-    // End the last playback window at the start of the return swipe.
-    if (part === "touch" && msg.PulseDrive && boundaries.length === 4) {
-      assert.deepEqual(msg.PulseDrive, { pin: 8, first_level: false, widths_ns: [1000000] });
-      boundaries.push(frames);
-    }
-  }
-  assert.equal(turns, 5); // Four music turns, then one on the clock.
-  return boundaries;
-}
-
 function checkPlayback(trace: Trace, wav: Buffer, pcm: Buffer) {
-  const boundaries = playbackBoundaries(trace);
+  const turns = musicTurns(trace, [2, 2, 2, 2, 2]);
+  const swipe = turns[3]?.nextTouchFrame;
+  assert(swipe !== undefined, "expected return swipe before clock turn");
+  const boundaries = [...turns.slice(0, 4).map((turn) => turn.frame), swipe];
   const bursts = musicBursts(trace, wav, pcm);
   assert.equal(bursts.length, 4);
   let played = 0;

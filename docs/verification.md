@@ -36,7 +36,7 @@ because the build replaces `dist/`.
 | Host or shared protocol | `npm run build` | `npm test` and `npm run diagnostic`. Add `npm run installed` for process or packaging changes and `npm run browser` for viewer traffic |
 | Web client | `npm run build` | `npm run browser` |
 | Diagnostic firmware or toolchain | `npm run guests` | `npm run diagnostic` and each suite that uses the changed image |
-| Factory behaviour or reference data | Set up V1.0 and rebuild any changed runtime | `npm run factory` with Chrome. For [full WAV playback](#factory-psram), also run `npm run factory:media` |
+| Factory behaviour or reference data | Set up V1.0 and rebuild any changed runtime | `npm run factory` with Chrome. For music also run [factory:media](#factory-psram), [factory:pause](#factory-playback-pause) and [factory:player](#factory-player-controls) |
 
 For a regression, reproduce the failure, apply the fix and rerun the same
 test with unchanged expectations. Distinguish the input the host submitted,
@@ -759,6 +759,91 @@ identify a firmware timer, a selection preview or a buffering policy.
 [pause-clock]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [pause-drive]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1437-L1450
 [pause-i2s]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1110-L1123
+
+### Factory player controls
+
+**Select with a horizontal swipe while idle, then turn B several times
+quickly and stop.** With a populated card, swipe up from the clock and
+tap the music note at (278, 80). In the viewer, B is also Right or Up
+with the display focused. The default card is blank and the viewer has
+no live sound. Run `npm run factory:player` for a local two-file test.
+
+GUITION’s [F318 booklet][music-zip] (`1-Instructions`, pp. 5–6, §2)
+describes rotation to start and left/right swipes to change songs. It
+doesn't specify how many contact closures make a rotation. The
+[product listing][music-rd] also advertises knob track changes without
+identifying the player mode or firmware version. The archive’s ESP-IDF
+`demo` and `msc_demo` disable `MUSIC_DEMO` by default. Their
+`main/music/music.c` plays one random file when enabled. GUITION’s
+[board test][music-bsp] plays a tone or recording. Neither example
+defines the V1.0 player controls.
+
+The [test](../tests/firmware/player.test.ts) uses V1.0, 16 MiB PSRAM
+and a fresh read-only card. `HALF.WAV` contains half the amplitude of
+each `TEST.WAV` sample. Each file has 98,304 frames at 44.1 kHz.
+
+1. The title was HALF. A centre tap and a single A left it idle.
+2. Two B pulses 150 ms apart started HALF after the last pulse. All
+   98,304 stereo frames and the corresponding mono samples arrived
+   without a break. The [one-file control](#factory-music-playback)
+   also finished TEST with the same pair of pulses in a separate run.
+3. Swiping from (310, 180) to (50, 180) selected TEST. The same B pair
+   played all of TEST. Swiping back selected HALF. With two entries
+   either direction can select the other file.
+
+The title digests cover the 100 × 30 RGBA rectangle at (130, 165).
+Independent swipe-only captures showed HALF → TEST → HALF without
+audio. Each name also matched a separate run with its own serial
+`Playing` path and PCM. Swapping only the card payloads preserved the
+titles and paths but failed at I²S frame 0 (8000 instead of 4000).
+Restoring the payloads passed.
+
+**Does a later turn change tracks?** Repeat the [pause experiment](#factory-playback-pause)
+with the two-file card, starting with one B and timing a second A or B
+from `Playing : /music/HALF.WAV`. Across six fresh runs the title
+remained HALF at each capture and only one file start was logged.
+All began with 60,160 matching frames. A at 500, 1,050 or 2,500 ms
+and B at 500 ms gave no further audio within 5.3 seconds. B at 1,050
+or 2,500 ms added exactly the remaining 38,144 frames of HALF from
+frame 60,160, as in the one-file timing test. The matching samples
+distinguish a resumed track from a dial click or a restart.
+
+**Playback duration.** Each row below used the same two 163,840-frame
+files and the same input timing except for the number of
+[75 ms B pulses](hardware.md#dial), 150 ms apart. A single burst of
+nonzero stereo frames followed each group.
+
+| B pulses | Consecutive frames from HALF | Track finished |
+| ---: | ---: | --- |
+| 1 | 60,160 | No |
+| 2 | 157,440 | No |
+| 3 | 163,840 | Yes |
+
+With a longer generated melody (884,736 frames of quarter-second tones),
+three, six and ten pulses produced 254,720, 549,632 and 884,736 matching
+frames respectively. Ten played the entire 20.06 seconds without a
+gap in the I²S output. These results are consistent with a wind-up music
+box. They don't establish a fixed duration per pulse. Six A pulses
+alone gave silence. So did three B followed immediately by three A.
+A centre tap and a 1.5 s centre press while idle gave no audio. A centre
+tap or a left swipe during playback in separate runs left the current
+track playing.
+
+**Repeat mode.** From the main menu tap the centre settings icon,
+APP (266, 230), then Music Player (175, 168). V1.0 highlighted list
+repeat by default. In three fresh sessions select single repeat, list
+repeat or random. Tap back twice and swipe down to the main menu.
+Open music and send ten B pulses as above. All three played HALF once
+and sent zeros for the remaining 10.3 seconds. A separate default run
+stayed silent for 27.3 seconds after HALF ended.
+
+Repeating each selection with a further pair of B pulses 7.5 seconds
+after the first group began restarted HALF at frame zero. Reopening
+settings confirmed each selection was still highlighted. This verifies
+continuous playback within one WAV. Automatic advance remains unverified.
+
+[music-rd]: https://www.guition.com/esp32s31-display-module-/f3-esp32s31-1-8-inch-knob-red
+[music-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/examples/guition_boards_test/main/test_audio.c#L343-L459
 
 ### Factory music playback
 

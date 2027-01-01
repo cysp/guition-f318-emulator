@@ -1,28 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { factoryImage, playing, playMusic } from "./factory.ts";
-import { musicBursts, musicCard } from "./music.ts";
+import { factoryImage, musicTurns, playing, playMusic } from "./factory.ts";
+import { musicBursts, musicCard, musicFrameTime } from "./music.ts";
 import { cmd, delay, run, type Trace } from "./native.ts";
 
-function pulseTimes(trace: Trace) {
-  const pulses = [];
-  for (const { part, msg, t_ns } of trace) {
-    if (part !== "dial" || !msg.PulseDrive) continue;
-    assert.deepEqual(msg.PulseDrive, { pin: 2, first_level: false, widths_ns: [75000000] });
-    pulses.push(t_ns / 1e6);
-  }
-  return pulses;
-}
-
 function bufferEndMs(trace: Trace, frame: number) {
-  let offset = 0;
-  for (const { part, msg, t_ns } of trace) {
-    if (part !== "codec" || !msg.I2sOut) continue;
-    offset += msg.I2sOut.pcm.length / 4;
-    if (frame < offset) return t_ns / 1e6;
-  }
-  assert.fail("missing I²S frame " + frame);
+  return musicFrameTime(trace, frame).bufferEndMs;
 }
 
 // Keep the card constant for the timing series and use a single turn for
@@ -50,8 +34,7 @@ for (const { blocks, second, outcome } of [
     });
 
     assert.equal(stdout.split(playing).length - 1, 1);
-    const pulses = pulseTimes(trace);
-    assert.equal(pulses.length, second === null ? 1 : 2);
+    const pulses = musicTurns(trace, second === null ? [2] : [2, 2]).map((turn) => turn.ms);
     const bursts = musicBursts(trace, speaker(), pcm);
     const first = bursts[0];
     const firstPulse = pulses[0];
