@@ -54,7 +54,10 @@ Keep the supplied sdkconfig. Build each with `idf.py --preview merge-bin`
 and use disposable copies of `build/merged-binary.bin`. Use the [native
 launcher](guition.md#reproduce) with UART0, 16 MiB PSRAM and the same
 [one-file card](guition.md#sd-card). Keep the raw I²S recorder and
-codec WAV in separate runs. Compare PCM bytes after the WAV headers.
+codec WAV in separate runs. Compare the raw stereo WAV payload with
+the codec run's `I2sOut.pcm` bytes concatenated in trace order.
+Check the mono WAV separately against the expected gain and mix.
+See [recording](../tests/firmware/native.ts) for the two codec outputs.
 
 In addition to the [GDB reads](verification.md#guest-pad-readback),
 read four words at base + 0x20 and two at base + 0x50 on the active
