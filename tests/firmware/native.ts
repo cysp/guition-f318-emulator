@@ -44,6 +44,13 @@ const event = v.object({
       Register: v.object({ claims: v.array(v.unknown()) }),
       ChipReset: v.never(),
       AnalogDrive: v.object({ pin: number, millivolts: number }),
+      I2sFormat: v.object({
+        bits: number,
+        channels: number,
+        receive: v.boolean(),
+        sample_rate_hz: number,
+      }),
+      I2sOut: v.object({ pcm: bytes }),
       GpioLevel: v.object({ pin: number, level: v.boolean() }),
       PwmState: v.object({ pin: number, high_ns: number }),
       GpioDrive: v.unknown(),
@@ -77,6 +84,7 @@ export function run(
     card?: Buffer | null;
     board?: object;
     console?: "usb-jtag" | "uart0";
+    audio?: boolean;
     failure?: RegExp;
   } = {},
 ) {
@@ -104,6 +112,14 @@ export function run(
       "never",
       "--cosim-log",
       "trace.jsonl",
+      ...(options.audio
+        ? [
+            "--part-wav",
+            "codec=speaker.wav",
+            "--cosim-log-filter",
+            "BusRequest,BusReply,I2sFormat,I2sOut",
+          ]
+        : []),
       "--timeout",
       firmware === null ? "4s" : "30s",
       ...sdCardArgs(cwd, options.card),
@@ -134,6 +150,7 @@ export function run(
     stdout,
     stderr,
     trace,
+    speaker: () => readFileSync(cwd + "/speaker.wav"),
     pixels: (name: string) => {
       const p = PNG.sync.read(readFileSync(cwd + "/" + name + ".png"));
       assert.equal(p.width, 360);
@@ -141,6 +158,18 @@ export function run(
       return p.data;
     },
   };
+}
+
+export function checkCodecFormats(trace: Trace, rate: number) {
+  const formats = trace.flatMap(({ part, msg }) =>
+    part === "codec" && msg.I2sFormat ? [msg.I2sFormat] : [],
+  );
+  for (const receive of [false, true]) {
+    assert.deepEqual(
+      formats.find((f) => f.receive === receive),
+      { bits: 16, channels: 2, receive, sample_rate_hz: rate },
+    );
+  }
 }
 
 // Pair each successful transfer before interpreting a peripheral's register data.

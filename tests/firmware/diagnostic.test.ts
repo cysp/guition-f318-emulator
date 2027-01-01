@@ -5,7 +5,17 @@ import { crc32 } from "node:zlib";
 
 import boardConfig from "../../board.json" with { type: "json" };
 import { diagnostic, want, image, frameNames } from "./diagnostic.ts";
-import { cmd, snap, serial, run, wait, delay, i2c, type Trace } from "./native.ts";
+import {
+  checkCodecFormats,
+  cmd,
+  snap,
+  serial,
+  run,
+  wait,
+  delay,
+  i2c,
+  type Trace,
+} from "./native.ts";
 
 const marker = (line: string) =>
   wait(line.split(" ").slice(0, 3).join(" "), line === want[0] ? "2s" : "500ms");
@@ -193,6 +203,86 @@ void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) 
   assert.throws(() => traceCheck([...trace, extra]), assert.AssertionError);
   assert.throws(() => records("info " + want[0] + "\n"), assert.AssertionError);
   assert.throws(() => records(want[0]), assert.AssertionError);
+});
+
+function playback(trace: Trace, wav: Buffer) {
+  // esp-emu writes a PCM WAV with a 16-byte fmt chunk and mono s16le samples.
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.toString("ascii", 8, 16), "WAVEfmt ");
+  assert.equal(wav.readUInt32LE(16), 16);
+  assert.equal(wav.readUInt16LE(20), 1);
+  assert.equal(wav.readUInt16LE(22), 1);
+  assert.equal(wav.readUInt32LE(24), 16000);
+  assert.equal(wav.readUInt16LE(34), 16);
+  assert.equal(wav.toString("ascii", 36, 40), "data");
+  const speaker = wav.subarray(44);
+  assert.equal(speaker.length, wav.readUInt32LE(40));
+
+  const wire = Buffer.concat(
+    trace.flatMap(({ part, msg }) =>
+      part === "codec" && msg.I2sOut ? [Buffer.from(msg.I2sOut.pcm)] : [],
+    ),
+  );
+  assert.equal(wire.length, speaker.length * 2);
+  // Locate bursts from actual stereo TX. Even with PA off, the wire must carry
+  // the full signal. Do not depend on the number of idle DMA buffers.
+  const normal = [4000, -2000, 0, 4000, -4000, 2000, 0, -4000];
+  const bursts = [
+    normal,
+    [0, -2000, -1000, 2000, 0, 2000, 1000, -2000], // left muted
+    [4000, -200, 900, 2200, -4000, 200, -900, -2200], // right -20 dB
+    [0, 0, 0, 0, 0, 0, 0, 0], // PA off
+    normal,
+  ];
+  const left = [8000, 0, 2000, 4000, -8000, 0, -2000, -4000];
+  const right = [0, -4000, -2000, 4000, 0, 4000, 2000, -4000];
+  let frame = 0;
+  for (const expected of bursts) {
+    while (frame * 4 < wire.length && wire.readInt32LE(frame * 4) === 0) {
+      assert.equal(speaker.readInt16LE(frame * 2), 0);
+      frame++;
+    }
+    assert(frame * 4 < wire.length, "missing stereo burst");
+    for (let i = 0; i < 64; i++, frame++) {
+      const k = i % 8;
+      assert.equal(wire.readInt16LE(frame * 4), left[k]);
+      assert.equal(wire.readInt16LE(frame * 4 + 2), right[k]);
+      assert.equal(speaker.readInt16LE(frame * 2), expected[k], `speaker frame ${frame}`);
+    }
+  }
+  assert(!wire.subarray(frame * 4).some(Boolean));
+  assert(!speaker.subarray(frame * 2).some(Boolean));
+}
+
+void test("ES8389 independent microphones, channel copy, gain, mute and mono speaker", (t) => {
+  const { stdout, trace, speaker } = run(
+    t,
+    diagnostic,
+    [
+      marker(want[0]),
+      cmd("part codec input set:mic1-hz=1000"),
+      cmd("part codec input set:mic2-hz=2000"),
+      serial("A"),
+      wait("@F1 1 sync 65", "1s"),
+      serial("Q"),
+      wait("@F1 2 sync 81"),
+      delay(20),
+    ],
+    { console: "usb-jtag", audio: true },
+  );
+  assert.deepEqual(records(stdout), [want[0], "@F1 1 sync 65 0 0", "@F1 2 sync 81 0 0"]);
+  assert.deepEqual(stdout.match(/^(?:ES8389|ADC[12]) .+$/gm), [
+    "ES8389 id=8389",
+    "ADC1 peak=10000 edges=32",
+    "ADC2 peak=10000 edges=64",
+    "ADC1 peak=10000 edges=32",
+    "ADC2 peak=10000 edges=32",
+    "ADC1 peak=0 edges=0",
+    "ADC2 peak=1000 edges=64",
+  ]);
+  assert.deepEqual(i2c(trace, "codec", 1, 0x10)[0], { write: [0xfd], read: [0x83, 0x89] });
+  checkCodecFormats(trace, 16000);
+  playback(trace, speaker());
 });
 
 void test("ADC2 follows the F318 rail divider on GPIO51 and recovers after saturation", (t) => {

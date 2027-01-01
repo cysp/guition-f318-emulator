@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { cmd, delay, snap, wait, run, i2c, type Trace } from "./native.ts";
+import { checkCodecFormats, cmd, delay, snap, wait, run, i2c, type Trace } from "./native.ts";
 import { region, reference } from "./references.ts";
 
 const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
@@ -132,6 +132,7 @@ void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
     { write: [1, 0], read: [] },
   ]);
 
+  checkCodecFormats(trace, 44100);
   const codec = i2c(trace, "codec", 1, 0x10);
   assert.deepEqual(
     codec.slice(2, 5).map((t) => t.write),
