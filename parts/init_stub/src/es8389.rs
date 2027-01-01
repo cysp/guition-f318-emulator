@@ -139,8 +139,11 @@ impl Codec {
         for pair in bytes.chunks_exact(frame.bytes()) {
             let [l, r] = [0, 1]
                 .map(|ch| sample(f64::from(frame.read(pair, ch) & mask) / 65536.0 * gains[ch]));
+            // Each DAC can select the other channel (0x44 bits 5 and 4).
+            let left = if regs[0x44] & 0x20 != 0 { r } else { l };
+            let right = if regs[0x44] & 0x10 != 0 { l } else { r };
             self.speaker
-                .push_back(((i32::from(l) + i32::from(r)) / 2) as i16);
+                .push_back(((i32::from(left) + i32::from(right)) / 2) as i16);
         }
         // Keep at most one second if nobody drains the host's mono output.
         self.speaker

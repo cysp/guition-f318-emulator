@@ -407,7 +407,7 @@ physical hardware.
 
 #### Playback in 32-bit slots
 
-Send `T` instead of `A` in a fresh session, then `Q`. Expect eleven TX
+Send `T` instead of `A` in a fresh session, then `Q`. Expect fourteen TX
 lines, sync 84 and sync 81. The [test](../tests/firmware/diagnostic.test.ts)
 compares the guest CRC and write length with an independent buffer, then
 checks every stereo byte in trace order and every mono WAV sample.
@@ -438,10 +438,19 @@ Two −1 words at 32/32 gave −1 with the 16-bit DAC and zero with the
 exporting samples at 32/32. Forcing truncation before gain also failed
 with both widths set to 32.
 
-The last five bursts keep 32/32 and test DAC1 +20 dB, linked gain,
+Bursts 7–11 keep 32/32 and test DAC1 +20 dB, linked gain,
 DAC2 mute, unity with GPIO49 low and restoration high. For example,
 0x1c000 and 0x2c000 at linked gain give (18 + 28) / 2 = 23.
 PA shutdown leaves the stereo bytes unchanged.
+
+**DAC source selection.** Bursts 12–14 keep the same stereo bytes
+and unity gain. The codec acknowledged 0x44 writes of 0x20, 0x10 and
+0x00. For the first two frames (left only, then right only), the
+speaker gave (0, −9029), (4661, 0) and (2330, −4514) respectively.
+Ignoring bit 5 gave 2330 instead of 0 on burst 12. Ignoring bit 4
+gave 2330 instead of 4661 on burst 13. Both passed after restoration.
+The [GUITION speaker test](guition.md#speaker) and V1.0 music player
+both wrote zero to 0x44, so neither exercises the copy settings.
 
 **Separate recorder controls.** At 48 kHz, repeat just the 32/32 pair
 with three DMA descriptors, 70 ms settling and 511 then 512 frames

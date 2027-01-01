@@ -14,16 +14,16 @@ behaviour to the guest.
 
 ## Before hardware arrives
 
-### Next experiment — ES8389 DAC source selection
+### Next experiment — packed 24-bit I²S
 
-The [playback probe](verification.md#playback-in-32-bit-slots) can
-distinguish left and right contributions to the mono speaker. The
-[codec](hardware.md#codec-controls) currently ignores register 0x44.
-Check each channel copy bit separately (ES8389 Rev 1.0, p. 27, bits
-5 and 4) with unequal signals and unity gain. Verify acknowledged
-writes, unchanged stereo TX, the predicted mono output and restoration.
-Keep mixing and the order of gain, mute and routing separate where the
-datasheet leaves them unclear.
+The [playback probe](verification.md#playback-in-32-bit-slots) established
+two- and four-byte containers. Before extending the codec further, check
+whether ESP-IDF and esp-emu agree on three-byte packing. Compare signed
+stereo words with distinct bytes in 24- and 32-clock slots. Check
+TX_24_FILL_EN, valid bits, DMA length, rate and actual trace bytes
+against S31 TRM table 30.5-1. Use a frame count divisible by three
+and a compatible MCLK multiple. Establish whether padding or precision
+is lost upstream before deciding what the part can support.
 
 ### Revisit when prerequisites change
 
@@ -117,6 +117,9 @@ the [emulator captures](evidence/README.md).
   Repeat the [TX width matrix](verification.md#playback-in-32-bit-slots)
   and compare low-bit changes at fixed gain. Check GPIO49 shutdown at U11 CTRL and verify CN3 switching. Measure
   attenuation and cancellation before drawing conclusions about loudness.
+  With separate headphone channels, test [DAC source selection](hardware.md#speaker-and-headphones)
+  with unequal digital gains and one input muted to locate the routing
+  relative to those controls.
 - **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).
   With battery power and then USB, measure BAT+, VCC_OUT and BAT_ADC
   under known loads. Compare simultaneous [ADC readings](verification.md#adc)
