@@ -698,6 +698,68 @@ memory demand, installed capacity or the cause of the playback pauses.
 
 [psram]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/CLI.md#psram-size
 
+### Factory playback pause
+
+**V1.0 kept sending silence at 44.1 kHz.** Whether the next samples
+arrived depended on when the dial moved, even while audio was playing.
+Run `npm run factory:pause` locally after the [factory setup](#factory-psram).
+The [probe](../tests/firmware/pause.test.ts) boots a fresh 16 MiB session
+per case. It uses the [same music selection](#factory-music-playback)
+and observes 5,300 virtual ms after the first `Playing` message.
+It checks for a partial track, uninterrupted completion or completion
+in two bursts as appropriate, allowing the exact split to vary.
+
+**Timing.** Keep the 98,304-frame card fixed. Immediately after the
+serial wait, schedule `part dial input b after MS` or omit it. Each
+run printed `Playing` once. The first 60,160 frames matched the track.
+All continuations started at frame 60,160 with the expected mono mix.
+
+| Second B after `Playing` | I²S at second pulse | Additional active frames |
+| --- | --- | ---: |
+| None | — | 0 |
+| 500 or 1,000 ms | Active | 0 |
+| 1,050 ms | Active | 38,144 |
+| 2,500 ms | Silent | 38,144 |
+
+Advancing just the 1,050 ms pulse by 50 ms gave only the first burst
+of 60,160 frames. Restoring the delay passed. This brackets
+the change for these inputs without assuming a universal cutoff.
+
+On Apple Silicon with esp-emu 1.7.0, [`part clock`][pause-clock] read
+5,989 ms before B and 7,089 ms after the serial wait in the 1,050 ms
+case. The guest log used a different clock (`I (7269)`). The
+[GPIO2 waveforms][pause-drive] started at 5,989.912 and 8,139.912 ms,
+each requesting 75 ms low. These are scheduled edges. They do not count
+guest callbacks. Relative to the first B, the first and last active
+buffers ended at +1,109.81 and +2,468.13 ms. Audio resumed at +3,263.39 ms
+in the 1,050 ms case and +4,714.59 ms in the 2,500 ms case (first buffer end).
+
+**Length.** Keep one B pulse and change only the number of 1,024-frame
+blocks. The 59,392-frame file finished. Files of 60,416, 98,304 and
+163,840 frames each yielded the same 60,160-frame prefix. In a separate
+8,000 ms window with the longest file, a second B at +2,500 ms after
+`Playing` added 59,392 frames. Adding a third at +5,000 ms finished the
+remaining 44,288. Moving just the first B 700 ms later on the original
+card changed the prefix to 59,136 frames. The split is not a fixed file
+offset or a reliable measure of buffer capacity.
+
+**Continuity.** Across the eight main runs the [I²S buffer end times][pause-i2s]
+were 5.804–5.806 ms apart for 256 frames, including during silence.
+Both media suites allow one frame of timing error per buffer. Shifting
+timestamps by 50 ms after the first active buffer passed the old PCM
+comparison and failed the timing check. Restoring the timestamps passed.
+
+As a separate control, changing only the WAV sample rate and byte rate
+gave 44,800 active frames at 32 kHz and 62,208 at 48 kHz (1.40 and
+1.30 seconds). The guest reconfigured I²S. Only the bus comparison
+applies here because `--part-wav` warned that it omitted samples after
+the rate changed. These runs support a time-dependent effect but cannot
+identify a firmware timer, a selection preview or a buffering policy.
+
+[pause-clock]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
+[pause-drive]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1437-L1450
+[pause-i2s]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1110-L1123
+
 ### Factory music playback
 
 Booting to the clock and turning the dial once yielded 82,176 silent

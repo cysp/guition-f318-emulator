@@ -39,6 +39,7 @@ const request = v.object({
   ),
 });
 const event = v.object({
+  t_ns: number,
   part: v.string(),
   msg: v.partial(
     v.object({

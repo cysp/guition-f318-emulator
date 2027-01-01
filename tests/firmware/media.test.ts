@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { checkMenu, factoryImage, playing, playMusic, swipeUp, tap, turn } from "./factory.ts";
-import { musicCard, speakerSample } from "./music.ts";
-import { checkCodecFormats, delay, recording, run, snap, type Trace } from "./native.ts";
+import { musicBursts, musicCard } from "./music.ts";
+import { delay, run, snap, type Trace } from "./native.ts";
 import { reference, region } from "./references.ts";
 
 function playbackBoundaries(trace: Trace) {
@@ -29,43 +29,20 @@ function playbackBoundaries(trace: Trace) {
 }
 
 function checkPlayback(trace: Trace, wav: Buffer, pcm: Buffer) {
-  checkCodecFormats(trace, 44100);
-  const { wire, speaker } = recording(trace, wav, 44100);
   const boundaries = playbackBoundaries(trace);
-
-  // Every fixture frame has at least one nonzero channel. The mono mix
-  // alone cannot delimit playback because opposite channels cancel.
-  let source = 0;
-  const lengths = [];
-  for (const [i, start] of [0, ...boundaries].entries()) {
-    const end = boundaries[i] ?? wire.length / 4;
-    let length = 0;
-    let finished = false;
-    for (let frame = start; frame < end; frame++) {
-      const stereo = wire.readUInt32LE(4 * frame);
-      const mono = speaker.readInt16LE(2 * frame);
-      if (stereo === 0) {
-        assert.equal(mono, 0);
-        if (length) finished = true;
-        continue;
-      }
-      assert(!finished, "gap within playback after turn " + i);
-      assert.equal(stereo, pcm.readUInt32LE(4 * source), "I²S frame " + source);
-      assert.equal(mono, speakerSample(source), "speaker frame " + source);
-      source++;
-      length++;
-    }
-    if (i === 0 || i === 5) assert.equal(length, 0);
-    else {
-      assert(length > 0 && finished, "expected playback followed by silence after turn " + i);
-      lengths.push(length);
-      if (i % 2 === 0) {
-        assert.equal(source, pcm.length / 4);
-        source = 0;
-      }
-    }
+  const bursts = musicBursts(trace, wav, pcm);
+  assert.equal(bursts.length, 4);
+  let played = 0;
+  for (const [i, burst] of bursts.entries()) {
+    const start = boundaries[i];
+    const end = boundaries[i + 1];
+    assert(start !== undefined && burst.start >= start, "audio before turn " + (i + 1));
+    assert(end !== undefined && burst.end < end, "expected silence before next input");
+    played += burst.length;
+    if (i === 1) assert.equal(played, pcm.length / 4);
   }
-  return lengths;
+  assert.equal(played, (2 * pcm.length) / 4);
+  return bursts.map((burst) => burst.length);
 }
 
 for (const psramMiB of [8, 16, 32] as const) {
