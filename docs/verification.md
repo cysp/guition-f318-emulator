@@ -344,6 +344,31 @@ and probe CLK, CMD and D0–D3 during a read before claiming physical support.
 [sd-pads]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/soc/sdmmc_pins.h#L9-L23
 [ctype]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/sdmmc_struct.h#L245-L265
 
+## Rust display and touch
+
+After rebuilding the board and guests, run both checks with
+`node --test --test-name-pattern 'esp-hal panel' tests/firmware/diagnostic.test.ts`.
+The [blocking guest](../firmware/esp-hal/src/bin/panel.rs) uses GPIO13
+for [chip select](display.md#rust-chip-select-and-data-direction) and
+polls I²C0 on GPIO10/11 independently of the interrupt probe.
+
+1. Check the [red and green pair](display.md#independent-checks) at
+   `D13 PANEL` without waiting for touch.
+2. Expect ID 181 at 7-bit address 0x15, a white marker at (261, 151),
+   then (152, 267), then only the original pair. After release send Z
+   and expect `D13 RX 5a`. The test compares the raw touch reports,
+   all 19 SPI writes and the complete RGBA images. Rust reported D0
+   on GPIO14 at both widths before and after I²C setup.
+
+For each control change one pin in `dist/board/board.json`, repeat the
+checks, then run `npm run build` and repeat with the original pins.
+Both checks passed after each restoration on Apple Silicon.
+
+| Change under `parts` | Observed with esp-emu 1.7.0 |
+| --- | --- |
+| `display.pins.CS` 13 → 26 | No display requests or initial pair. Touch and the UART challenge still worked. |
+| `touch.pins.SDA` 10 → 26 | The initial pair passed. The ID read failed with an address NACK and no request reached the touch part. |
+
 ## Rust interrupt control
 
 Run `FIRMWARE=.local/poll.bin node dist/host/main.ts --headless`. After

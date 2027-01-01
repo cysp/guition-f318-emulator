@@ -11,7 +11,8 @@ adds the panel geometry, command handling and timing described below.
 1. **Decode the write.** The model accepts a four-byte header on one data
    line or separate 8-bit command and 24-bit address phases. It accepts
    single-line or quad data according to the opcode. For full-duplex
-   writes it reads MOSI and leaves MISO undriven.
+   writes it reads MOSI and leaves MISO undriven. It accepts three-wire
+   writes without a reply because [one-line data still goes out on D][sio].
 2. **Update display memory.** CASET and RASET set inclusive windows in
    360 × 390 RGB565 memory. RAMWR starts a write and RAMWRC continues it.
    MADCTL supports MX, MY, MV and BGR. If a transfer ends halfway through
@@ -104,6 +105,46 @@ the guest reported no TE pair.
 Treat mismatches as diagnostic. Rejecting them would discard valid writes
 before touch setup. These observations establish neither physical pad
 levels nor how the emulator chooses among simultaneous routes.
+
+### Rust chip select and data direction
+
+The [Rust guest](verification.md#rust-display-and-touch) drives GPIO13
+as an [active-low GPIO][gpio-cs] around each blocking transfer. With
+esp-hal 1.3.0 and esp-emu 1.7.0 this separated two causes of a blank screen.
+
+**No requests reached the display with controller CS.** To reproduce,
+in a disposable copy of `panel.rs` remove the `cs` field, its initialisation
+and both level changes. Add `.with_cs(p.GPIO13)` after `.with_sck(p.GPIO12)`.
+Rebuild with `bash tools/esp-hal.sh` and repeat the initial pixel test.
+GPIO13 read back as `1/62` (SPI2 CS0), but the pair disappeared.
+
+[esp-hal clears MISC][hal-misc] for half-duplex transfers. This enables
+all six [controller selects][dis]. [ESP-IDF][select] disables all but
+one, which is how [esp-emu identifies the slot][slot]. Changing only
+that register write in a local copy of esp-hal gave these results on
+the same board with controller CS. Touch and UART worked in all four runs.
+
+| MISC | Enabled | Display requests | Matching frames |
+| --- | --- | ---: | ---: |
+| `0x3e` | CS0 | 19 | 4/4 |
+| `0x3c` | CS0–1 | 0 | 0/4 |
+| `0` | CS0–5 | 0 | 0/4 |
+| `0x3e` | CS0 | 19 | 4/4 |
+
+**With GPIO CS, all 19 requests arrived but the panel rejected setup.**
+[esp-hal sets SIO][hal-sio] for `DataMode::Single`. The model rejected
+every transfer marked `three_wire`, even writes with no receive phase.
+Switching just the parameter mode to `SingleTwoDataLines` restored the
+four frames. Accepting write-only transfers in the model produced the
+same result with `Single`. The guest uses the released HAL unchanged.
+
+[gpio-cs]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L578-L588
+[slot]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1913-L1918
+[sio]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1987-L1989
+[hal-misc]: https://github.com/esp-rs/esp-hal/blob/7d67ff719af9d2b1cc31131898a4b76b110c7107/esp-hal/src/spi/master/low_level/v3.rs#L70-L72
+[hal-sio]: https://github.com/esp-rs/esp-hal/blob/7d67ff719af9d2b1cc31131898a4b76b110c7107/esp-hal/src/spi/master/low_level/mod.rs#L874-L881
+[dis]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/spi_reg.h#L505-L556
+[select]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_gpspi/esp32s31/include/hal/spi_ll.h#L742-L753
 
 ## Independent checks
 

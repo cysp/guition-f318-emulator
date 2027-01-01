@@ -2,27 +2,7 @@
 
 ## Before hardware arrives
 
-### Next experiment — drive the display and read touch from Rust
-
-The [Rust polling guest](../firmware/esp-hal/src/bin/poll.rs) exercises
-GPIO and UART. Only the ESP-IDF guest currently exercises the display
-and touch in public tests. Start with blocking esp-hal transfers so the
-experiment can run without a [GPIO interrupt handler](verification.md#rust-interrupt-control).
-
-1. Write the [red and green pixel pair](display.md#independent-checks)
-   over SPI2 with a single-line header and quad data. Compare command
-   phases, the guest’s pad configuration and exact pixels. Move only CS
-   off GPIO13, require the pixels to disappear, then restore it. A D0
-   report alone is [ambiguous](display.md#spi-routing).
-2. Poll the touch ID and a press, move and release over I²C. Compare
-   the reports with submitted coordinates, draw a marker at the position
-   the guest read and answer a fresh UART challenge. Move only SDA for
-   the negative control. Keep the SPI check runnable if I²C fails.
-
-Use the same assembled board throughout. Keep the public test small
-enough for [hosted verification](verification.md#hosted-ci).
-
-### Follow-up experiments in priority order
+### Priority order
 
 1. **Run GUITION’s [board test][board-test] unchanged.** Record the first
    build, startup or peripheral failure with the published F318 settings.
@@ -53,6 +33,10 @@ enough for [hosted verification](verification.md#hosted-ci).
 
 ### Revisit when prerequisites change
 
+**Retest [Rust controller chip select](display.md#rust-chip-select-and-data-direction)
+when esp-hal or esp-emu changes.** Compare the stock controller CS0
+configuration with GPIO-driven CS. Require the same transfers and pixels.
+
 **Retest Rust GPIO dispatch when upstream changes.** Check the
 [S31 interrupt matrix](verification.md#rust-interrupt-control) with
 unmodified firmware. Keep the timeout control until the handler runs
@@ -81,7 +65,10 @@ and the board, state the tolerances and keep physical measurements separate
 from the [emulator captures](evidence/README.md).
 
 - **Display** — check [SPI2 D on GPIO11 and GPIO14](display.md#spi-routing)
-  before and after touch bus setup with a hardware-safe guest. Use an
+  before and after touch bus setup with a hardware-safe guest. Probe
+  GPIO13 and SCK with controller CS0 alone and with all CS outputs
+  enabled internally, routing only CS0 to a pad. Compare the waveforms
+  with GPIO-driven CS and verify whether the panel updates. Use an
   asymmetric colour pattern to check orientation, row
   offset and inversion. Measure backlight and TE timing.
 - **SDMMC** — resolve the [slot 0 vs slot 1 discrepancy](verification.md#can-the-same-pins-select-either-slot).
