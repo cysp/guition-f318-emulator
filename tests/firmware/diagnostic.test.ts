@@ -638,6 +638,7 @@ function checkTxRegisters(stdout: string) {
     const slot = (conf1 >>> 27) + 1;
     const ws = (conf1 & 0x1ff) + 1;
     assert.equal(ws, slot);
+    assert.equal(((conf >>> 21) & 63) + 1, 256 / (2 * slot)); // MCLK / BCLK
     const pcm = txBuffer(data);
     assert.equal(Number(length), pcm.length);
     assert.equal(Number("0x" + crc), crc32(pcm));
@@ -668,33 +669,23 @@ void test("ES8389 playback separates TX data, slot and DAC word widths", (t) => 
   );
   assert.deepEqual(records(stdout), [want[0], "@F1 1 sync 84 0 0", "@F1 2 sync 81 0 0"]);
   checkTxRegisters(stdout);
-  const transfers = i2c(trace, "codec", 1, 0x10);
-  assert.deepEqual(
-    transfers.slice(-12).map(({ write }) => write),
-    [
-      [0x40, 0x60],
-      [0x40, 0x80],
-      [0x40, 0x60],
-      [0x40, 0x80],
-      [0x40, 0x60],
-      [0x40, 0x80],
-      [0x46, 0xe7],
-      [0x43, 0x40],
-      [0x40, 0x81],
-      [0x40, 0x80],
-      [0x43, 0],
-      [0x46, 0xbf],
-    ],
-  );
   checkTxSamples(trace, monoSamples(speaker(), 16000));
 });
 
 function* txPackets(trace: Trace) {
+  const transfers = i2c(trace, "codec", 1, 0x10).values();
+  const regs = new Map<number, number>();
   let bits = 0;
   let enabled = false;
   for (const { part, msg, t_ns } of trace) {
     if (msg.GpioLevel?.pin === 49) enabled = msg.GpioLevel.level;
     if (part !== "codec") continue;
+    if (msg.BusReply) {
+      const transfer = transfers.next();
+      assert(!transfer.done);
+      const [reg, value] = transfer.value.write;
+      if (reg !== undefined && value !== undefined) regs.set(reg, value);
+    }
     if (msg.I2sFormat && !msg.I2sFormat.receive) {
       bits = msg.I2sFormat.bits;
       assert.deepEqual(msg.I2sFormat, { bits, channels: 2, receive: false, sample_rate_hz: 16000 });
@@ -702,7 +693,8 @@ function* txPackets(trace: Trace) {
     if (!msg.I2sOut) continue;
     const pcm = Buffer.from(msg.I2sOut.pcm);
     assert.equal(pcm.length, (64 * 2 * bits) / 8);
-    yield { bits, enabled, pcm, t_ns };
+    const controls = [regs.get(0x40), regs.get(0x43) ?? 0, regs.get(0x46), regs.get(0x47)];
+    yield { bits, enabled, pcm, t_ns, controls };
   }
 }
 
@@ -711,32 +703,38 @@ function checkTxSamples(trace: Trace, speaker: Buffer) {
   const high = [2330, -4515, 0, 4660, -1, 0, 1, 0];
   const full = [2330, -4514, 0, 4661, 0, 0, 2, 0];
   const silent = [0, 0, 0, 0, 0, 0, 0, 0];
+  // DAC format/mute, volume link, left and right volume at each active buffer.
+  const narrow = { controls: [0x60, 0, 0xbf, 0xbf], mono: high };
+  const wide = [0x80, 0, 0xbf, 0xbf];
   const bursts = [
-    high,
-    high,
-    high,
-    high,
-    high,
-    full,
-    [16383, -4514, 14053, 18714, 0, 0, 10, 2], // left x10
-    [16383, -16384, 0, 32767, 0, 0, 23, 6], // linked
-    [16383, 0, 16383, 16383, 0, 16383, 9, 1], // right muted
-    silent,
-    full,
+    narrow,
+    { controls: wide, mono: high },
+    narrow,
+    { controls: wide, mono: high },
+    narrow,
+    { controls: wide, mono: full },
+    { controls: [0x80, 0, 0xe7, 0xbf], mono: [16383, -4514, 14053, 18714, 0, 0, 10, 2] },
+    { controls: [0x80, 0x40, 0xe7, 0xbf], mono: [16383, -16384, 0, 32767, 0, 0, 23, 6] },
+    { controls: [0x81, 0x40, 0xe7, 0xbf], mono: [16383, 0, 16383, 16383, 0, 16383, 9, 1] },
+    { controls: wide, mono: silent },
+    { controls: wide, mono: full },
   ];
+  const restarts = new Set([2, 4]);
   let frame = 0,
     burst = 0,
     last = 0;
-  for (const { bits, enabled, pcm, t_ns } of txPackets(trace)) {
+  for (const { bits, enabled, pcm, t_ns, controls } of txPackets(trace)) {
     // Permit a restart gap only between the three configurations.
     if (last && Math.abs(t_ns - last - 4000000) > 62500) {
-      assert([2, 4].includes(burst) && t_ns > last + 4000000);
+      assert(restarts.delete(burst) && t_ns > last + 4000000);
     }
     last = t_ns;
-    const active = pcm.some(Boolean);
-    const expected = active ? bursts[burst] : silent;
-    assert(expected);
-    if (active) {
+    let expected = silent;
+    if (pcm.some(Boolean)) {
+      const stimulus = bursts[burst];
+      assert(stimulus);
+      assert.deepEqual(controls, stimulus.controls);
+      expected = stimulus.mono;
       assert.equal(bits, burst < 4 ? 16 : 32);
       assert.deepEqual(pcm, txBuffer(bits));
       assert.equal(enabled, burst !== 9);
