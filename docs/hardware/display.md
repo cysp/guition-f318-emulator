@@ -79,6 +79,34 @@ all six RGB666 bits across format changes. The [pixel probe](../experiments/disp
 checks digital output. The panel's mapping to optical levels, response
 to nonzero padding and handling of interrupted pixels remain unmeasured.
 
+## Register reads
+
+Sitronix p. 70 shows FASTREAD as `0B 00 command 00` on one line, eight
+dummy clocks, then data on IO1. The pin table on p. 68 instead identifies
+D0 as bidirectional and D1 as input only. The model follows the timing
+diagram. It accepts a single-line, one-byte receive with eight explicit
+dummy clocks and CS release. Send the header as command and address
+phases or send it separately with CS held. The dummy parameter in the
+parallel register tables adds no further byte here.
+
+| Command | Returned state | Sitronix pages |
+| --- | --- | --- |
+| RDDMADCTL (0B) | Supported MADCTL bits, including BGR | 157–158, 184 |
+| RDDCOLMOD (0C) | Both fields of the supported COLMOD value | 159, 190 |
+| RDDIM (0D) | INVON in bit 5, scrolling and undefined bits zero | 147, 160 |
+
+The 0C table shows 66h in the parameter row and 06h in the reset
+defaults. The model uses 06h after power-on or pin reset. Both specify
+18-bit MCU data. SWRESET retains MADCTL and COLMOD and clears inversion.
+
+Only page zero answers. A nonzero F0 isolates vendor writes and reads
+until F0 returns to zero or the reset pin is asserted. This simplifies
+the F0–F3 enables and protection keys on pp. 141–145. Their table
+doesn't establish which standard commands remain accessible with
+incomplete keys. See the [page and read probe](../experiments/display.md#register-readback).
+Other registers, three-wire reads, extra bytes and other clock counts
+leave the reply undriven. This limits the model to the tested framing.
+
 ## From transfer to preview
 
 1. **Decode the write.** The model accepts a four-byte header on one data
@@ -118,7 +146,7 @@ Inspect the **Board** tab or send `part display state` in a
 
 | Counter | What it counts |
 | --- | --- |
-| `unsupported` | Unsupported operations, including read opcodes, invalid widths, window overflow and a partial pixel when chip select is released. |
+| `unsupported` | Unsupported operations, including unsupported reads, invalid widths, window overflow and a partial pixel when chip select is released. |
 | `vendor` | Writes to nonzero command banks selected by `0xF0`. The model records them without simulating analogue effects. |
 | `pad_mismatches` | Nonempty transfers whose [reported transmit pins][lines] differ from the board definition. A valid write still takes effect. |
 
