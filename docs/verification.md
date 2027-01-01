@@ -992,7 +992,7 @@ audio. Each name also matched a separate run with its own serial
 titles and paths but failed at I²S frame 0 (8000 instead of 4000).
 Restoring the payloads passed.
 
-[Separate WAV and MP3 runs](evidence/factory-playback.md#factory-repeat-with-wav-and-mp3)
+[Separate WAV and MP3 runs](factory-playback.md#factory-repeat-with-wav-and-mp3)
 delivered stereo zeros at the expected cadence after the first track.
 Every recorded mono sample matched the mix calculated from I²S. These
 observations give no reason to change the codec model.
