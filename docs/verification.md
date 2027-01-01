@@ -192,6 +192,23 @@ Misrouting TE must change the second `ready` value to zero.
 Moving touch SDA to GPIO26 must cause `ESP_ERR_INVALID_RESPONSE` without
 a request reaching the touch part.
 
+### DRV2605L
+
+After rebuilding the part and guest, run `npm run diagnostic`. Before
+`ready` the guest reads back the internal trigger mode, LRA library and
+sequence on the shared touch bus. Expect this line on USB Serial/JTAG.
+
+```text
+DRV2605L mode=0 library=6 sequence=82,84,00 go=1,0 cancel=1,0
+```
+
+Two [wait entries](hardware.md#power-and-haptics) total 60 ms. The
+guest samples GO after roughly 35 and 75 virtual ms. It then starts
+effect 1, a 100 ms wait and effect 1 again, reads GO high, cancels and
+reads it low. The native test also checks the requests and replies at
+0x5A. `npm test` checks the exact virtual deadlines, sequence limits,
+retrigger, clock rewind, standby and reset.
+
 ### SDMMC
 
 At boot the ESP-IDF guest probes [slot 0](hardware.md#reconciling-the-sources)
@@ -367,6 +384,11 @@ The native trace checks all seven pulse requests, the RGB565 frame sequence,
 haptic and codec startup traffic, both touch selections and zero-contact
 releases. A swipe may skip sampled points but must follow the submitted
 path in order and open the menu.
+
+V1.0 selects haptic library 6, reads feedback register `0x1A`, sets
+the LRA bit and selects mode 0. With the [TI reset value](hardware.md#power-and-haptics)
+it read `0x36` and wrote `0xB6`. The original zero-filled fixture gave
+`0x00` and `0x80`. This checks startup only.
 
 The 27-minute digest came from a visually checked sequence with turns
 400 ms apart. The menu digest covers three icon rectangles from a separate
