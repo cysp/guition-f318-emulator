@@ -7,6 +7,7 @@ import boardConfig from "../../board.json" with { type: "json" };
 import { diagnostic, want, image, frameNames } from "./diagnostic.ts";
 import {
   checkCodecFormats,
+  recording,
   cmd,
   snap,
   serial,
@@ -206,24 +207,7 @@ void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) 
 });
 
 function playback(trace: Trace, wav: Buffer) {
-  // esp-emu writes a PCM WAV with a 16-byte fmt chunk and mono s16le samples.
-  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
-  assert.equal(wav.toString("ascii", 8, 16), "WAVEfmt ");
-  assert.equal(wav.readUInt32LE(16), 16);
-  assert.equal(wav.readUInt16LE(20), 1);
-  assert.equal(wav.readUInt16LE(22), 1);
-  assert.equal(wav.readUInt32LE(24), 16000);
-  assert.equal(wav.readUInt16LE(34), 16);
-  assert.equal(wav.toString("ascii", 36, 40), "data");
-  const speaker = wav.subarray(44);
-  assert.equal(speaker.length, wav.readUInt32LE(40));
-
-  const wire = Buffer.concat(
-    trace.flatMap(({ part, msg }) =>
-      part === "codec" && msg.I2sOut ? [Buffer.from(msg.I2sOut.pcm)] : [],
-    ),
-  );
-  assert.equal(wire.length, speaker.length * 2);
+  const { wire, speaker } = recording(trace, wav, 16000);
   // Locate bursts from actual stereo TX. Even with PA off, the wire must carry
   // the full signal. Do not depend on the number of idle DMA buffers.
   const normal = [4000, -2000, 0, 4000, -4000, 2000, 0, -4000];
