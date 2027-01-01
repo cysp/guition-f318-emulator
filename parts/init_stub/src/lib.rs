@@ -275,6 +275,39 @@ mod tests {
     }
 
     #[test]
+    fn speaker_retains_pending_samples_across_width_but_not_rate_changes() {
+        let mut part = Stub::default();
+        part.configure(&PartConfig {
+            addr: 0x10,
+            pins: [("PA".into(), 49)].into_iter().collect(),
+            ..Default::default()
+        });
+        part.on_pins(1 << 49, 0);
+        part.write(&[0xf3, 0]);
+        part.write(&[0, 1]);
+        part.write(&[0x40, 0x80]);
+        let mut fmt = I2sFormat {
+            receive: false,
+            channels: 2,
+            bits: 16,
+            sample_rate_hz: 48000,
+        };
+        part.on_i2s_format(&fmt, 1);
+        part.on_i2s_out(&[6, 0, 0, 0], 2);
+        fmt.bits = 32;
+        part.on_i2s_format(&fmt, 3);
+        part.on_i2s_out(&[0, 0, 0, 0, 0, 0, 8, 0], 4);
+        let mut out = [0; 4];
+        assert_eq!(part.audio_out(&mut out), 4);
+        assert_eq!(out, [3, 0, 4, 0]);
+
+        part.on_i2s_out(&[0; 4096], 5);
+        fmt.sample_rate_hz = 16000;
+        part.on_i2s_format(&fmt, 6);
+        assert_eq!(part.audio_out(&mut out), 0);
+    }
+
+    #[test]
     fn codec_clock_rewind_discards_pcm_until_new_formats() {
         let mut part = device(0x10);
         let mut fmt = I2sFormat {
