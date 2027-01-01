@@ -267,35 +267,37 @@ After `npm run guests` and `npm run build`, run
 `node --test --test-name-pattern "resets isolate" tests/firmware/diagnostic.test.ts`.
 Send I on UART0 after the [Rust panel guest](input.md#rust-display-and-touch)
 prints `D13 ID 181`. It selects haptic library 6, drives one reset low,
-waits 20 ms, reads touch ChipID, selects RGB565, attempts a quad write
-at (180,180) and reads the library. Capture on each `D13 RESET` report
+waits 20 ms, reads touch ChipID, attempts a quad write to columns
+179–180 of row 180 and reads the library. Capture on each `D13 RESET` report
 (pin, decimal ChipID or −1 for NACK, library). It waits 50 ms before
 releasing each pin and 120 ms before continuing.
 
 | Pin held low | Touch 0x15, register A7 | Quad data | Display | DRV2605L 0x5A, register 03 |
 | --- | --- | --- | --- | --- |
-| GPIO9 | NACK | 00 1F | Blue marker beside red guard | ACK, 6 |
-| GPIO18 | ACK, B5 | FF FF | Black | ACK, 6 |
+| GPIO9 | NACK | F8 00 00 1F | Blue marker beside red guard | ACK, 6 |
+| GPIO18 | ACK, B5 | FF FF FF FF | Black | ACK, 6 |
 
 On Apple Silicon with esp-emu 1.7.0 the trace placed each group of
-transactions inside its own low interval. Selecting RGB565 makes a
-leaked write observable even though two bytes alone would be incomplete
-in the reset format. After wake (`D13 RX 49`), the red and blue pixels
-remained without redrawing. The test compares all three squares,
-presses and releases at (261,151) and checks the Q reply (`D13 RX 51`).
+transactions inside its own low interval. Four white bytes would change
+the first pixel in either RGB565 or the RGB666 reset format. After
+wake (`D13 RX 49`), the red and blue pixels remained without redrawing.
+The test covers the blue marker at (180,180) with a white touch point,
+releases it and checks the Q reply (`D13 RX 51`). It compares the entire
+square at all five captures.
 
 Swapping the RST assignments in the assembled board still passed the
 original Rust polling test. The new check failed with the touch responses
-reversed. Accepting SPI during LCD reset or clearing RAM on reset each
-failed the retained image check. Restoring the board and part passed
-the unchanged checks.
+reversed. Accepting window and pixel writes during LCD reset or clearing
+RAM on reset each failed the retained image check. Redrawing the initial
+green marker on release failed the final image check. All passed after
+restoration.
 
-A disposable ESP-IDF guest repeated the two sequences with controller
-CS instead of GPIO CS. The same I²C replies and marker colours arrived.
-After releasing GPIO18, [FASTREAD](#register-readback) returned 00 06 00
-before wake. Allowing writes during reset changed COLMOD to 55. These
-are [peripheral resets](../hardware.md#reset-domains), separate from EN
-and power loss.
+An independent ESP-IDF probe used controller CS, selected RGB565 and
+sent just the second pixel during each reset. The same I²C replies
+and visible colours arrived. After releasing GPIO18,
+[FASTREAD](#register-readback) returned 00 06 00 before wake. Allowing
+all writes during reset changed COLMOD to 55. These are [peripheral
+resets](../hardware.md#reset-domains), separate from EN and power loss.
 
 ## Rust chip select and data direction
 

@@ -623,10 +623,12 @@ void test("esp-hal touch and display resets isolate SPI and shared I²C devices"
       snap("display"),
       wait("D13 RX 49"),
       snap("awake"),
-      cmd("part touch input down:261,151"),
+      cmd("part touch input down:180,180"),
       wait("D13 TOUCH 1"),
+      snap("pressed"),
       cmd("part touch input up"),
       wait("D13 TOUCH 0"),
+      snap("released"),
       serial("Q"),
       wait("D13 RX 51"),
       delay(20),
@@ -639,17 +641,14 @@ void test("esp-hal touch and display resets isolate SPI and shared I²C devices"
     "D13 RESET 9 -1 6",
     "D13 RESET 18 181 6",
     "D13 RX 49",
-    "D13 TOUCH 1 261 151",
+    "D13 TOUCH 1 180 180",
     "D13 TOUCH 0 0 0",
     "D13 RX 51",
   ]);
 
   // Confirm the writes reached the panel inside each separate low interval.
   let released = -1;
-  for (const [pin, hi, lo] of [
-    [9, 0, 31],
-    [18, 255, 255],
-  ] as const) {
+  for (const pin of [9, 18]) {
     const low = trace.findLastIndex(
       ({ msg }) => msg.GpioLevel?.pin === pin && !msg.GpioLevel.level,
     );
@@ -659,7 +658,16 @@ void test("esp-hal touch and display resets isolate SPI and shared I²C devices"
     assert(low > released && high > low);
     released = high;
     const held = trace.slice(low + 1, high);
-    checkWrites(held, [[0x3a, 0x55], ...pixelWrite(180, 180, hi, lo)], true);
+    const pair = pin === 9 ? [248, 0, 0, 31] : [255, 255, 255, 255];
+    checkWrites(
+      held,
+      [
+        [0x2a, 0, 179, 0, 180],
+        [0x2b, 0, 180, 0, 180],
+        [0x2c, ...pair],
+      ],
+      true,
+    );
     const touch = held.filter((e) => e.part === "touch" && e.msg.BusReply);
     assert.deepEqual(
       touch.map(({ msg }) => [msg.BusReply?.ack, msg.BusReply?.data]),
@@ -673,6 +681,10 @@ void test("esp-hal touch and display resets isolate SPI and shared I²C devices"
     "blank during display reset",
   );
   assert(pixels("awake").equals(image("one")), "retained blue marker after display reset");
+  const pressed = image("one");
+  pressed.writeUInt32BE(0xffffffff, 4 * (180 * 360 + 180));
+  assert(pixels("pressed").equals(pressed), "touch covers the blue marker");
+  assert(pixels("released").equals(image("one")), "touch release restores the blue marker");
 });
 
 const ready = ["D13 HAL READY V1", "D13 RX 51"];

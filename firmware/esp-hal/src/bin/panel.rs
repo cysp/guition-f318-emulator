@@ -77,6 +77,8 @@ impl Panel<'_> {
     }
 }
 
+const PROBE_PAIR: [u8; 4] = [0xf8, 0, 0, 31];
+
 fn probe_resets<'d>(
     panel: &mut Panel<'_>,
     bus: &mut I2c<'_, Blocking>,
@@ -85,7 +87,7 @@ fn probe_resets<'d>(
     delay: &Delay,
 ) {
     bus.write(0x5au8, &[3, 6]).unwrap();
-    for (pin, reset, color) in [(9, touch, [0, 31]), (18, lcd, [255, 255])] {
+    for (pin, reset, pair) in [(9, touch, PROBE_PAIR), (18, lcd, [255; 4])] {
         reset.set_low();
         delay.delay_millis(20);
         let mut id = [0];
@@ -94,9 +96,8 @@ fn probe_resets<'d>(
             Err(Error::AcknowledgeCheckFailed(_)) => -1,
             Err(err) => panic!("{err}"),
         };
-        // Select RGB565 so a leaked write cannot hide behind the RGB666 reset default.
-        panel.write(0x3a, &[0x55]);
-        panel.row(180, 180, &color);
+        // Four bytes would overwrite the guard even in the RGB666 reset format.
+        panel.row(179, 180, &pair);
         let mut library = [0];
         bus.write_read(0x5au8, &[3], &mut library).unwrap();
         println!("D13 RESET {pin} {chip} {}", library[0]);
@@ -134,7 +135,8 @@ fn main() -> ! {
     let mut panel = Panel { spi, cs };
     report_pins();
     panel.wake(&delay);
-    panel.row(179, 180, &[0xf8, 0, 0x07, 0xe0]);
+    let mut pair = [0xf8, 0, 0x07, 0xe0];
+    panel.row(179, 180, &pair);
     println!("D13 PANEL");
 
     let mut bus = I2c::new(p.I2C0, Default::default())
@@ -157,11 +159,11 @@ fn main() -> ! {
         if previous != current {
             if let Some((px, py)) = previous {
                 let color = match (px, py) {
-                    (179, 180) => [0xf8, 0],
-                    (180, 180) => [0x07, 0xe0],
-                    _ => [0, 0],
+                    (179, 180) => &pair[..2],
+                    (180, 180) => &pair[2..],
+                    _ => &[0, 0],
                 };
-                panel.row(px, py, &color);
+                panel.row(px, py, color);
             }
             if current.is_some() {
                 panel.row(x, y, &[255, 255]);
@@ -181,6 +183,11 @@ fn main() -> ! {
                         &mut lcd_reset,
                         &delay,
                     );
+                    pair = PROBE_PAIR;
+                    // Repaint a held touch without synthesising another press.
+                    if let Some((x, y)) = previous {
+                        panel.row(x, y, &[255, 255]);
+                    }
                 }
                 println!("D13 RX {:02x}", b[0]);
             }
