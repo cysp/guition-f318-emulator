@@ -110,7 +110,7 @@ the observation that distinguishes a working path from a false positive.
 | Did SPI deliver the intended pixels? | [Display transfers](experiments/display.md), [Rust display and GPIO](experiments/input.md#rust-display-and-touch) |
 | Which dial edges count? | [Decoder replay](experiments/input.md#comparing-the-decoders) |
 | Did touch miss the scan or the read? | [Touch timing](experiments/touch.md) |
-| What survived reset, sleep or card removal? | [Flash and SDMMC](experiments/storage.md), [sleep, ring, ADC and haptics](experiments/power-and-feedback.md) |
+| What survived reset, sleep or card removal? | [Peripheral resets](experiments/display.md#separate-resets), [flash and SDMMC](experiments/storage.md), [sleep, ring, ADC and haptics](experiments/power-and-feedback.md) |
 | What crossed I²S? | [Codec probes](experiments/audio.md), [clocks and slots](experiments/audio-clocks.md) |
 | What do unmodified guests observe? | [GUITION examples](experiments/guition.md), [V1.0 acceptance](experiments/factory.md), [player timing](experiments/factory-playback.md) |
 

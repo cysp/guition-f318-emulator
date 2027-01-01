@@ -14,28 +14,24 @@ ordinary unmodified firmware.
 
 ### Display and input
 
-The [command survey](experiments/display.md#command-coverage) found
-no missing standard command in the two observed startup and redraw
-paths. Start with pin independence across display and input.
+Start with touch configuration. The [separate reset probe](experiments/display.md#separate-resets)
+provides a control for touch recovery, shared bus access and retained
+display pixels.
 
-1. **Peripheral independence.** Initialise and reset GPIO18 and GPIO9
-   separately. Repeat [quad writes](experiments/guition.md#display-and-touch)
-   while reading touch and haptics. Compare pin configuration, SPI
-   reports, I²C replies and pixels before blaming a reported pad.
-2. **Touch.** Compare [register descriptions](hardware/inputs.md#touch).
+1. **Touch.** Compare [register descriptions](hardware/inputs.md#touch).
    Vary 0xED, 0xEE and 0xFA independently. Check ACK, readback, pulse
    width, coherent split reads and [short taps](experiments/touch.md#short-taps)
    with polling and IRQs. Identify variant-specific sleep and gesture
    controls before assigning semantics.
-3. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
+2. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
    Sweep contact widths, spacing, reversals and overlaps in virtual time.
    Compare GPIO edges and [decoder counts](experiments/input.md#comparing-the-decoders)
    separately from [interactive scheduling](architecture.md#timing-and-ownership).
-4. **Timing and visibility.** Compare TE modes and scanline settings,
+3. **Timing and visibility.** Compare TE modes and scanline settings,
    sleep delays, blanking and PWM handover. Log requested pulses,
    guest edge timestamps and retained pixels. Separate polling jitter
    from the controller's programmed period.
-5. **More display commands.** Start with vertical scrolling (33h and
+4. **More display commands.** Start with vertical scrolling (33h and
    37h). Use fixed bands and a wrapped row marker with areas totalling
    390 lines (Sitronix pp. 178, 185–186). Compare RDDIM and the visible
    rows while retaining RAM. Then test RAMRD and RAMRDC against known
@@ -69,7 +65,14 @@ paths. Start with pin independence across display and input.
 5. **Power.** Compare [rail sense](hardware/feedback.md#switched-supply-and-adc)
    across SDK changes with known inputs and saturation recovery.
    Keep charger state separate from voltage.
-6. **Audio.** Investigate ADC OSR volume after the above work.
+6. **Audio.** Isolate packed RX alignment across format changes before
+   ADC OSR volume. On Apple Silicon with esp-emu 1.7.0, sending
+   [A](experiments/audio.md#capture-in-32-bit-slots) after the temporary
+   [late GPIO9 setup](experiments/display.md#d3-and-touch-setup) gave
+   CRC32 `29e303c9` in all three 24/24 reads. This matches a four-byte
+   offset before the expected tone cycle, outside whole stereo frames.
+   The original guest gave `004f601b`. Compare part packets with guest
+   bytes across the 16-to-24 transition before attributing the shift.
 
 With [ADC polarity verified in emulation](experiments/audio.md#adc-output-polarity),
 check the shared ADC OSR volume at 0x26 ([Everest Rev 1.0][codec], p. 23).
