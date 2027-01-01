@@ -337,6 +337,8 @@ void app_main(void) {
     if (n == 1) {
       if (b == 'A')
         probe_audio();
+      if (b == 'S')
+        probe_sdmmc();
       if (b == 'V')
         sample_rail();
       event("sync", b, count, down);

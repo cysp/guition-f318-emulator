@@ -323,20 +323,48 @@ void test("ADC2 follows the F318 rail divider on GPIO51 and recovers after satur
   );
 });
 
-void test("SDMMC reads two distinct sectors on slot 0 in four-bit mode", (t) => {
+function sdImage(offset: number) {
   const card = Buffer.alloc(512 * 1024);
   const blocks = card.subarray(7 * 512, 9 * 512);
-  for (let i = 0; i < blocks.length; i++) blocks[i] = (i * 37 + (i >> 8)) & 255;
+  for (let i = 0; i < blocks.length; i++) blocks[i] = (i * 37 + (i >> 8) + offset) & 255;
   const checksum = crc32(blocks).toString(16).padStart(8, "0");
+  return { card, report: `SDMMC slot=0 width=4 ctype=1 ssr=2 crc=${checksum}` };
+}
 
-  const { stdout } = run(t, diagnostic, [marker(want[0]), delay(20)], {
-    card,
-    console: "usb-jtag",
-  });
-  assert.deepEqual(stdout.match(/^SDMMC .+$/gm), [
-    `SDMMC slot=0 width=4 ctype=1 ssr=2 crc=${checksum}`,
+void test("SDMMC reads four-bit slot 0, detects removal and reads the replacement", (t) => {
+  const a = sdImage(0);
+  const b = sdImage(1);
+  assert.notEqual(a.report, b.report);
+
+  const { stdout } = run(
+    t,
+    diagnostic,
+    [
+      marker(want[0]),
+      cmd("sd eject slot"),
+      serial("S"),
+      wait("@F1 1 sync 83", "2s"),
+      serial("Q"),
+      wait("@F1 2 sync 81"),
+      cmd("sd insert replacement.img,ro,slot=0"),
+      serial("S"),
+      wait("@F1 3 sync 83", "2s"),
+      serial("Z"),
+      wait("@F1 4 sync 90"),
+      delay(20),
+    ],
+    { card: a.card, replacement: b.card, console: "usb-jtag" },
+  );
+  assert.deepEqual(stdout.match(/^(?:SDMMC|@F1) .+$/gm), [
+    a.report,
+    want[0],
+    "SDMMC init ESP_ERR_TIMEOUT",
+    "@F1 1 sync 83 0 0",
+    "@F1 2 sync 81 0 0",
+    b.report,
+    "@F1 3 sync 83 0 0",
+    "@F1 4 sync 90 0 0",
   ]);
-  assert.deepEqual(records(stdout), [want[0]]);
 });
 
 void test("empty SDMMC slot times out and the guest still answers USB", (t) => {
