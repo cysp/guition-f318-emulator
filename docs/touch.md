@@ -1,7 +1,7 @@
 # Touch identification and interrupt timing
 
-Both unmodified guests needed a successful ChipID read. Neither
-distinguished the four values tested. **GUITION’s board test polls.
+Both unmodified guests needed a successful ChipID read. Both
+logged and accepted all four values tested. **GUITION’s board test polls.
 Factory V1.0 needs GPIO8 interrupts.** A missing tap can originate
 at the simulated scan or later, when the guest reads the latest report.
 
@@ -53,8 +53,9 @@ Count only the test tap, excluding GUITION’s menu selection.
 | 70 ms | No dot | Only release read, 25:00 |
 | 80 ms | One dot | Press and release read, 00:25 |
 
-At 60 ms GUITION polled at 2886.11 and 2919.11 ms. The contact came
-and went between them at 2890.00 and 2900.05 ms. At 80 ms the same
+At 60 ms GUITION polled at 2886.11 and 2919.11 ms. The simulated
+controller requested press and release pulses between those reads,
+at 2890.00 and 2900.05 ms. At 80 ms the same
 2919.11 ms poll saw the press. In V1.0 at 70 ms both pulse requests
 preceded the sole read at 3430.64 ms. The report already contained
 zero contacts. This does not establish how many handlers ran.
