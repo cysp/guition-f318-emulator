@@ -12,12 +12,9 @@ enum Reset {
     Software,
 }
 
-#[derive(Clone, Copy, Default)]
 enum PixelFormat {
-    #[default]
     Rgb666,
     Rgb565,
-    Unsupported,
 }
 
 impl PixelFormat {
@@ -40,7 +37,9 @@ impl PixelFormat {
 enum Transfer {
     Header(Vec<u8>),
     Params(u8, Vec<u8>),
+    Read(u8), // One response byte pending the eight dummy clocks.
     Pixels {
+        format: PixelFormat,
         lines: u32,
         bytes: [u8; 3],
         used: usize,
@@ -61,7 +60,7 @@ struct Controller {
     on: bool,
     invert: bool,
     te: bool,
-    format: PixelFormat,
+    colmod: u8,
     mad: u8,
     cols: (usize, usize),
     rows: (usize, usize),
@@ -69,6 +68,24 @@ struct Controller {
 }
 
 impl Controller {
+    // IFPF selects the MCU interface independently of RGB VIPF.
+    fn format(&self) -> Option<PixelFormat> {
+        match self.colmod {
+            0x05 | 0x55 | 0x65 => Some(PixelFormat::Rgb565),
+            0x06 | 0x56 | 0x66 => Some(PixelFormat::Rgb666),
+            _ => None,
+        }
+    }
+
+    fn read(&self, cmd: u8) -> Option<u8> {
+        match cmd {
+            0x0b => Some(self.mad),
+            0x0c => self.format().map(|_| self.colmod),
+            0x0d => Some(u8::from(self.invert) << 5),
+            _ => None,
+        }
+    }
+
     fn set_madctl(&mut self, value: u8) {
         if (value ^ self.mad) & 0x20 != 0 {
             (self.cols, self.rows) = (self.rows, self.cols);
@@ -110,6 +127,7 @@ impl Panel {
 
     fn reset(&mut self, cause: Reset) {
         let mut ctrl = Controller {
+            colmod: 0x06,
             cols: (0, W - 1),
             rows: (0, H - 1),
             ..Default::default()
@@ -121,7 +139,7 @@ impl Panel {
             Reset::Hardware => ctrl.rows = ctrl.cols,
             Reset::Software => {
                 ctrl.set_madctl(self.ctrl.mad);
-                ctrl.format = self.ctrl.format;
+                ctrl.colmod = self.ctrl.colmod;
             }
         }
         self.ctrl = ctrl;
@@ -170,7 +188,7 @@ impl Panel {
         use Transfer::*;
         let mut phase = std::mem::take(&mut self.transfer);
         // Three-wire mode shares D for replies. A one-line write still uses D.
-        if self.held || s.lsb_first || s.dummy_cycles != 0 || (s.three_wire && s.rx_len != 0) {
+        if self.held || s.lsb_first || (s.three_wire && s.rx_len != 0) {
             return None;
         }
 
@@ -185,7 +203,7 @@ impl Panel {
                     header.extend(&c.data);
                     header.extend(&a.data);
                 }
-                (None, None) if s.tx_lines == 1 => {
+                (None, None) if s.tx_lines == 1 && s.dummy_cycles == 0 => {
                     let n = (4 - header.len()).min(data.len());
                     header.extend(&data[..n]);
                     data = &data[n..];
@@ -197,10 +215,10 @@ impl Panel {
             }
             let c = &mut self.ctrl;
             phase = match header[..] {
+                [0x0b, 0, cmd, 0] if c.page == 0 && data.is_empty() => Read(c.read(cmd)?),
+                _ if s.dummy_cycles != 0 => return None,
                 [op @ (2 | 0x32), 0, cmd @ (0x2c | 0x3c), 0] if c.page == 0 => {
-                    if matches!(c.format, PixelFormat::Unsupported) {
-                        return None;
-                    }
+                    let format = c.format()?;
                     let lines = if op == 2 { 1 } else { 4 };
                     if cmd == 0x2c {
                         if !data.is_empty() && s.tx_lines != lines {
@@ -209,6 +227,7 @@ impl Panel {
                         c.cursor = 0;
                     }
                     Pixels {
+                        format,
                         lines,
                         bytes: [0; 3],
                         used: 0,
@@ -222,11 +241,29 @@ impl Panel {
         }
 
         match &mut phase {
-            Pixels { lines, bytes, used } if data.is_empty() || s.tx_lines == *lines => {
+            Read(_) => {
+                let header_only =
+                    s.cs_keep_active && s.rx_len == 0 && s.dummy_cycles == 0 && data.is_empty();
+                let receive = !s.cs_keep_active
+                    && s.rx_len == 1
+                    && s.rx_lines == 1
+                    && s.dummy_cycles == 8
+                    && s.tx.is_empty();
+                if !header_only && !receive {
+                    return None;
+                }
+            }
+            _ if s.dummy_cycles != 0 => return None,
+            Pixels {
+                format,
+                lines,
+                bytes,
+                used,
+            } if data.is_empty() || s.tx_lines == *lines => {
                 for &byte in data {
                     bytes[*used] = byte;
                     *used += 1;
-                    if let Some(rgb) = self.ctrl.format.decode(&bytes[..*used]) {
+                    if let Some(rgb) = format.decode(&bytes[..*used]) {
                         self.pixel(rgb)?;
                         *used = 0;
                     }
@@ -266,15 +303,10 @@ impl Panel {
                 self.repaint()
             }
             (0x3a, [format]) => {
-                // IFPF selects the MCU interface independently of RGB VIPF.
-                c.format = match format {
-                    0x05 | 0x55 | 0x65 => PixelFormat::Rgb565,
-                    0x06 | 0x56 | 0x66 => PixelFormat::Rgb666,
-                    _ => {
-                        self.unsupported += 1;
-                        PixelFormat::Unsupported
-                    }
-                };
+                c.colmod = *format;
+                if c.format().is_none() {
+                    self.unsupported += 1;
+                }
             }
             (0x2a | 0x2b, _) => {
                 let col = cmd == 0x2a;
@@ -356,10 +388,12 @@ impl Device for Panel {
         }
 
         let phase = self.transfer(s).unwrap_or(Transfer::Invalid);
+        let mut value = None;
         if s.cs_keep_active {
             self.transfer = phase;
         } else {
             match phase {
+                Transfer::Read(byte) => value = Some(byte),
                 Transfer::Params(cmd, args) => self.command(cmd, &args),
                 Transfer::Pixels { used: 0, .. } => (),
                 _ => self.unsupported += 1,
@@ -369,7 +403,8 @@ impl Device for Panel {
         (s.rx_len != 0).then_some(BusReply {
             correlation_id: r.correlation_id,
             op: BusOp::Spi as i32,
-            ..Default::default()
+            ack: value.is_some(),
+            data: value.into_iter().collect(),
         })
     }
 
