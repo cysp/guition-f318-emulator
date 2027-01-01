@@ -255,7 +255,26 @@ function playback(trace: Trace, wav: Buffer) {
   assert(!speaker.subarray(frame * 2).some(Boolean));
 }
 
-void test("ES8389 independent microphones, channel copy, gain, mute and mono speaker", (t) => {
+// The 1 and 2 kHz inputs repeat together every 16 frames at 16 kHz.
+// DMA can start anywhere in the cycle. Check the entire 256-frame window.
+function microphoneCrcs(bytes: 2 | 4) {
+  const frame = 2 * bytes;
+  const pcm = Buffer.alloc((256 + 15) * frame);
+  for (let i = 0; i < pcm.length / frame; i++) {
+    // In little-endian memory each signed sample occupies the high half
+    // of a 32-bit word or the whole of a 16-bit word.
+    pcm.writeInt16LE(i % 16 < 8 ? 10000 : -10000, i * frame + bytes - 2);
+    pcm.writeInt16LE(i % 8 < 4 ? 10000 : -10000, i * frame + frame - 2);
+  }
+  const valid = new Set<string>();
+  for (let i = 0; i < 16; i++) {
+    const samples = pcm.subarray(i * frame, (i + 256) * frame);
+    valid.add(crc32(samples).toString(16).padStart(8, "0"));
+  }
+  return valid;
+}
+
+void test("ES8389 stereo capture in 16- and 32-bit slots, channel copy, gain, mute and mono speaker", (t) => {
   const { stdout, trace, speaker } = run(
     t,
     diagnostic,
@@ -264,7 +283,7 @@ void test("ES8389 independent microphones, channel copy, gain, mute and mono spe
       cmd("part codec input set:mic1-hz=1000"),
       cmd("part codec input set:mic2-hz=2000"),
       serial("A"),
-      wait("@F1 1 sync 65", "1s"),
+      wait("@F1 1 sync 65", "2s"),
       serial("Q"),
       wait("@F1 2 sync 81"),
       delay(20),
@@ -281,7 +300,25 @@ void test("ES8389 independent microphones, channel copy, gain, mute and mono spe
     "ADC1 peak=0 edges=0",
     "ADC2 peak=1000 edges=64",
   ]);
-  assert.deepEqual(i2c(trace, "codec", 1, 0x10)[0], { write: [0xfd], read: [0x83, 0x89] });
+
+  const rx = stdout.match(/^RX .+$/gm) ?? [];
+  assert.equal(rx.length, 4);
+  for (const bytes of [2, 4] as const) {
+    const valid = microphoneCrcs(bytes);
+    for (const adc of [16, 32]) {
+      const prefix = `RX adc=${adc} data=${bytes * 8} slot=32 crc=`;
+      const line: string | undefined = rx.find((s) => s.startsWith(prefix));
+      assert(line, prefix);
+      assert(valid.has(line.slice(prefix.length)), line);
+    }
+  }
+
+  const transfers = i2c(trace, "codec", 1, 0x10);
+  assert.deepEqual(transfers[0], { write: [0xfd], read: [0x83, 0x89] });
+  assert.deepEqual(
+    transfers.filter(({ write }) => write[0] === 0x20).map(({ write }) => write[1]),
+    [0x60, 0x62, 0x60, 0x80, 0x60, 0x80],
+  );
   checkCodecFormats(trace, 16000);
   playback(trace, speaker());
 });

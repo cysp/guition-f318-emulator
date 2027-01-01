@@ -236,16 +236,31 @@ interleaved slots, but the host WAV interface is mono and the
 [stock ES8311][audio] repeats one microphone signal. A mono loopback
 could hide channel duplication.
 
-The [16-bit diagnostic](verification.md#es8389) checks channel identity
-in the guest. The [32-bit slot probe](guition.md#recording) measured
-silence at replay. Inspect the receive buffer directly before drawing
-conclusions about microphone routing from that recording.
+The [capture diagnostic](verification.md#capture-in-32-bit-slots) checks
+both channels directly in the guest. Three widths matter.
+
+- Register 0x20 bits 7–5 select the ES8389's ADC word length.
+  [Everest, p. 22][es89] gives 0x60 for 16-bit and 0x80 for 32-bit
+  normal-polarity I²S with both channels unmuted.
+- On the S31, RX_TDM_CHAN_BITS sets the clocks per slot. RX_BITS_MOD
+  determines storage width for these formats. With RX_LEFT_ALIGN set,
+  a narrower receiver keeps the high bits ([S31 manual, pp. 1122–1123][rx]).
+- The [virtual codec](../parts/init_stub/src/es8389.rs) sees the storage
+  width in the receive format. For [standard I²S][philips] it aligns the 16-bit
+  synthetic tones at the MSB and fills unused low bits with zeros.
+  This models the sample layout. It cannot validate WS timing,
+  right alignment or electrical levels on unused clocks. A 32-bit word
+  does not add precision to the synthetic source.
+
+[rx]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=1122
+[philips]: https://www.nxp.com/docs/en/user-manual/UM11732.pdf#page=4
 
 ### Codec controls
 
 The [model](../parts/init_stub/src/es8389.rs) implements a subset of
 [Everest’s ES8389 Rev 1.0][es89] (pp. 9, 16, 22–24, 26–28, 35, 37–38).
-It accepts normal-polarity 16-bit stereo I²S. Register 0xF3 releases
+It accepts normal-polarity stereo I²S with 16- or 32-bit capture
+and 16-bit playback. Register 0xF3 releases
 isolation. Registers 0x20 and 0x40 select the ADC and DAC formats and
 mute channels independently. The ZIP driver’s `es8389_set_mute` writes
 0x20, so it affects capture. Digital volume steps are 0.5 dB with unity

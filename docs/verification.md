@@ -392,7 +392,8 @@ Left only, right only, opposite phase and equal phase yield 4000, −2000,
 0 and 4000, followed by the inverted pattern. The guest repeats the burst
 with DAC1 muted, DAC2 attenuated by 20 dB, the amplifier off and then
 normal operation restored. The stereo signal continues during shutdown.
-Expect `@F1 1 sync 65 0 0` after playback. Type `Q` and press Return to
+After playback the guest checks [capture in 32-bit slots](#capture-in-32-bit-slots).
+Expect `@F1 1 sync 65 0 0` after those reads. Type `Q` and press Return to
 check for `sync 81 0 0`. Each newline adds a `sync 10` record that the
 scripted test omits. Press Ctrl-C to finalise the WAV.
 
@@ -403,6 +404,70 @@ the same test. See [audio wiring](hardware.md#audio-wiring) before using
 physical hardware.
 
 [pcm]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/PART_ABI.md#L478-L511
+
+#### Capture in 32-bit slots
+
+**The emulated S31 stores 16-bit samples in two bytes even when each
+slot lasts 32 clocks.** With 32-bit receive data it stores four bytes per sample.
+In esp-emu 1.7.0 the codec sees the storage width in [`I2sFormat.bits`][layout].
+The message carries no separate slot width or alignment flag.
+
+The same `A` command reopens I²S0 for receive only. At 16 kHz, keep WS
+low for 32 clocks and high for 32. Vary the ESP-IDF data width and
+the [ES8389 ADC word length](hardware.md#microphones) independently.
+Read the data and slot widths back from `RX_CONF1`. Each of the four
+`RX` lines includes the CRC32 of the sixth 256-frame buffer. The
+[test](../tests/firmware/diagnostic.test.ts) generates the expected
+interleaved bytes independently, allowing any starting phase of the
+16-frame cycle. This cannot establish absolute polarity. Shifting by
+eight frames inverts the 1 kHz tone and leaves the 2 kHz tone unchanged.
+The test also checks the acknowledged ADC writes and next serial reply.
+
+**Isolation runs.** On Apple Silicon, use a disposable copy of the
+[diagnostic](../firmware/diagnostic/main/audio.c). In separate boots,
+start RX after the initial codec writes. Keep GPIO47 as DIN, omit TX,
+set `slot_bit_width` and `ws_width` together and use the default Philips
+left alignment. Record `I2sFormat,I2sIn` with `--cosim-log-filter` and
+print the first 16 frames as hex alongside the CRC. Leave ADC channel
+copy, TDM and DAC reference insertion off.
+
+| Data / slot bits | I²S0 RX_CONF1 | Bytes per stereo frame | CRC32 at phase zero |
+| --- | --- | ---: | --- |
+| 16 / 16 | `787bc00f` | 4 | `28b0ea0e` |
+| 16 / 32 | `f8fbc01f` | 4 | `28b0ea0e` |
+| 32 / 32 | `f8ffc01f` | 8 | `af2dcaae` |
+
+With a 16-bit ADC word, widening only the slots preserved both tones.
+For example, +10,000 and −10,000 arrived as `2710` and `d8f0` in
+16-bit storage and `27100000` and `d8f00000` in 32-bit storage.
+The original part rejected four-byte containers and sent no `I2sIn`.
+The guest read 2,048 zero bytes (`f1e8ba9e`). With two-byte containers
+and a 32-bit ADC word the part sent explicit zeros (`efb5af2e` for
+1,024 bytes). These were separate format checks in the codec.
+
+To isolate transport, use a disposable part that accepts both widths.
+Keep the [input pacing][pcm] and replace tone generation with repeated
+little-endian pairs `1234 abcd` or `12345678 abcdef01` in hex. The
+guest's first 16 frames and full buffer CRCs matched (`2f7c0886` and
+`46becaa0` respectively). Clearing RX_LEFT_ALIGN in the 16/32 case
+left the delivered bytes unchanged. The part cannot test which half
+of a physical 32-bit slot the receiver would retain.
+
+Restoring the original part failed the four-case test on the 32-bit
+ADC setting. Moving the tones into the low half of the 32-bit samples
+also failed (`76ac22c4`). Restoring MSB alignment passed.
+
+**Packet size.** At 48 kHz the 50 ms lead requires 2,400 stereo frames.
+An initial 1,024-frame packet of 32-bit samples filled the 8,192-byte
+part buffer before encoding. The [part test](../parts/init_stub/src/lib.rs)
+failed with an 8,201-byte message. Capping PCM at 4,096 bytes per
+message delivered all 2,400 frames over successive polls at the same
+virtual time. The test checks every sample from a known starting phase.
+Inverting ADC1 failed at the first sample. Sending one frame per poll
+delivered only 256 frames within the [host's poll limit][pcm].
+Restoring the part passed the same checks.
+
+[layout]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1098-L1138
 
 ### ADC
 

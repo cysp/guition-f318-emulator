@@ -87,8 +87,9 @@ physical F318 yet.
   emulation cannot confirm the physical pin routing.
 - The [ES8389 diagnostic](docs/verification.md#es8389) uses two synthetic
   microphone inputs and records the mono speaker mix to WAV. The model
-  accepts 16-bit stereo. [Capture in 32-bit slots](docs/roadmap.md)
-  is unresolved. The viewer has no live audio.
+  supports [16- and 32-bit stereo capture](docs/verification.md#capture-in-32-bit-slots)
+  with 16-bit synthetic signals. Playback uses 16-bit stereo.
+  The viewer has no live audio.
 - The [haptic sequencer](docs/hardware.md#haptic-driver) supports
   internal triggers and cancellation without physical vibration.
   The [ADC source](docs/verification.md#adc)

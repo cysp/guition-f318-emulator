@@ -14,26 +14,21 @@ behaviour to the guest.
 
 ## Before hardware arrives
 
-### Next experiment — I²S microphone capture in 32-bit slots
+### Next experiment — I²S playback in 32-bit slots
 
-The [ES8389 diagnostic](verification.md#es8389) receives distinct tones
-in two 16-bit slots. The [codec model](../parts/init_stub/src/es8389.rs)
-accepts only two 16-bit sample containers. A [modified GUITION probe](guition.md#recording)
-requested two 32-bit slots and produced a silent replay. The original
-example failed before capture. Neither result tells us how the S31
-emulator packs samples into the guest's DMA buffer.
+[Microphone capture](verification.md#capture-in-32-bit-slots) established
+that the receive container can be narrower than the slot. Check the
+other direction independently. The [speaker model](hardware.md#speaker-and-headphones)
+accepts only 16-bit stereo. The [GUITION speaker probe](guition.md#speaker)
+used 16-bit data in 32-bit slots.
 
-1. Keep the diagnostic's 16 kHz rate and independent 1 and 2 kHz inputs.
-   Compare 16-bit samples in 16- and 32-bit slots, then 32-bit samples
-   in 32-bit slots. Keep [DAC reference insertion](audio-clocks.md#what-the-guests-selected)
-   off so it cannot change the channel layout.
-2. Compare the programmed receive registers, esp-emu's `I2sFormat`, the
-   codec's `I2sIn` messages and the raw guest buffer before any playback.
-   Record sample width, channel order, alignment and sign at each step.
-3. Supply a known stereo pattern directly through `I2sIn` in a separate
-   run. Check the exact words the guest receives. Use the first mismatch
-   to decide whether the codec, transport or guest needs attention.
-   Recheck the original 16-bit case after each change.
+Keep the [16-bit diagnostic](verification.md#es8389) as a control.
+Vary TX data width, slot width and ES8389 DAC word length separately.
+Send different signed values in each channel with distinguishable high
+and low halves. Compare the guest buffer and TX registers with
+`I2sFormat`, `I2sOut` and the expected mono mix. Locate any loss of
+precision before changing playback. Check mute, GPIO49 shutdown and
+recovery as well as active output.
 
 ### Revisit when prerequisites change
 
@@ -114,7 +109,9 @@ the [emulator captures](evidence/README.md).
 - **Audio clocks and capture** — on confirmed wiring, compare data
   directions, MCLK, BCLK and WS with the [programmed rates](audio-clocks.md#what-the-guests-selected).
   Compare the active slots on the wire with the raw receive buffer for
-  both 16- and 32-bit slots. Stimulate each microphone opening separately
+  both 16- and 32-bit slots. With a known input word, check which bits
+  survive 16-bit capture in 32-bit slots with RX_LEFT_ALIGN set and
+  cleared. Stimulate each microphone opening separately
   to check channel mapping, polarity and analogue gain steps. With the
   microphones quiet, play a distinct signal and compare ADC slots with
   DAC reference insertion disabled and enabled.
