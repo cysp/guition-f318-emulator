@@ -10,9 +10,9 @@ and WebAssembly (Wasm) peripherals.
 
 1. The browser submits **B**. The [host](../host/viewer.ts) checks that the
    tab controls the current session and schedules the turn on the emulated
-   clock. The [dial](hardware.md#dial) requests a low pulse on GPIO2.
+   clock. The [dial](hardware/inputs.md#dial) requests a low pulse on GPIO2.
 2. The guest decides how to respond. If it redraws the screen, its SPI
-   writes update the [display controller](display.md). A command
+   writes update the [display controller](hardware/display.md). A command
    acknowledgement alone cannot establish that the guest saw the pulse.
 3. Reading the display consumes pending rows. The host uses one reader and
    [applies each update](../host/frame.ts) to a copy of the previous frame.
@@ -52,7 +52,7 @@ when it detects a rewind.
 ## Session lifetime
 
 A [session](../host/session.ts) reads the selected image once. Each emulator
-process gets private flash and card copies. [Flash writes](verification.md#flash-isolation)
+process gets private flash and card copies. [Flash writes](experiments/storage.md#flash-isolation)
 live in the emulator process and survive a chip reset. The host reads the
 native control port from stderr and opens one loopback connection.
 
@@ -78,4 +78,4 @@ local machine.
 | Node.js 26 host and Vite browser client | Both Rust and Node.js prototypes drove the factory timer. TypeScript lets the host and browser share types and tools. The Rust prototype used less host memory. Revisit a compiled host or native desktop if memory use or distribution warrants it. |
 | Foreground host and complete frames | A daemon would let clients attach to a persistent session. Sending only changed rows would save bandwidth but require resynchronisation after reloads or lost updates. Revisit these options if sessions need to outlive the host terminal or frame traffic becomes a bottleneck. |
 | Native scripts and host tests | Native scripts expose bus traffic and virtual time independently of the viewer. They require separate emulator launches. Consider pytest-embedded when tests also need to flash hardware, reset boards and discover serial ports. |
-| ESP-IDF diagnostic and Rust probes | ESP-IDF and [Rust](verification.md#rust-display-and-touch) drive the same display and touch parts. Rust polls for input. A separate interrupt probe tracks a [known failure](verification.md#rust-interrupt-control). The factory image exercises a real application but requires a vendor download and lacks diagnostic event records. |
+| ESP-IDF diagnostic and Rust probes | ESP-IDF and [Rust](experiments/input.md#rust-display-and-touch) drive the same display and touch parts. Rust polls for input. A separate interrupt probe tracks a [known failure](experiments/input.md#rust-interrupt-control). The factory image exercises a real application but requires a vendor download and lacks diagnostic event records. |

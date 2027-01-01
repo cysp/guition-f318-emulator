@@ -1,14 +1,14 @@
 # F318 audio clock comparison
 
 **Keep GPIO48 undriven in a hardware probe until the R22 path is known.**
-The [drawings](hardware.md#audio-wiring) and GUITION's ZIP examples
+The [drawings](../hardware/audio.md#audio-wiring) and GUITION's ZIP examples
 show why the codec’s data and MCLK pins might be linked. Factory V1.0
 selects separate MCU outputs on both sides of the drawn link. Successful
 virtual playback cannot tell us whether R22 is fitted.
 
 ## What the guests selected
 
-Read the [pad selectors and acknowledged codec writes](verification.md#guest-pad-readback)
+Read the [pad selectors and acknowledged codec writes](../verification.md#guest-pad-readback)
 on Apple Silicon with esp-emu 1.7.0. All four guests selected BCLK on
 GPIO44, WS on GPIO46 and enabled GPIO49 high at the snapshot. Rates
 below are the active rates. DIN and DOUT are from the MCU's perspective.
@@ -44,14 +44,14 @@ prevent two enabled MCU outputs from contending on a shared net.
 
 **Keep stereo capture for V1.0.** The controller has room for two
 16-bit words per frame. The four-word layout below needs twice as
-many clocks. The [codec model](../parts/init_stub/src/es8389.rs)
+many clocks. The [codec model](../../parts/init_stub/src/es8389.rs)
 does not insert a DAC reference or supply four-slot input. Neither
 the physical contents of a short frame nor the reference delay is known.
 
 ### Factory and driver evidence
 
-Repeat the [guest pad readback](verification.md#guest-pad-readback)
-during TEST. Set both [tones](verification.md#es8389) before waiting
+Repeat the [guest pad readback](../verification.md#guest-pad-readback)
+during TEST. Set both [tones](audio.md#es8389) before waiting
 for BOOT_FINISHED. Include `I2sIn` in the trace. On Apple Silicon with esp-emu
 1.7.0, I²S1 RX/TX CONF read `00e8b40c`/`40e8f214`. Both CONF1 read
 `787bc00f` and both TDM_CTRL read `00010003`. The [registers][regs]
@@ -62,7 +62,7 @@ V1.0 logged `Set internal reference signal`. Address 0x10 acknowledged
 0x23 = 0x80 and 0xF0 = 0x1A before either format. ADC and DAC words
 were both 16 bits (0x20 and 0x40 = 0x60). With and without GDB, the
 display showed TEST and all 60,160 active stereo frames and the mono
-recording matched the [music control](verification.md#factory-music-playback).
+recording matched the [music control](factory.md#factory-music-playback).
 The part supplied stereo input. A trace of supplied samples cannot show
 what the application read.
 
@@ -71,7 +71,7 @@ what the application read.
   Figure 2e on p. 11 puts channels 1 and 3 under low LRCK, then 2 and 4
   under high LRCK. Parallel TDM has its own enable and slot selector
   (0x23 bit 6 and 0x2A, p. 24).
-- The [ZIP](hardware.md#reconciling-the-sources) ES8389 example's
+- The [ZIP](../hardware.md#reconciling-the-sources) ES8389 example's
   `components/esp_codec_dev/device/es8389/es8389.c` computes four word
   times with reference enabled (line 458) but comments “ADCL + DACR”
   (617). The [newer Espressif driver][ref-enable] names two ADCs then
@@ -84,7 +84,7 @@ what the application read.
 
 ### Duplex comparison
 
-In a disposable [diagnostic](../firmware/diagnostic/main/audio.c)
+In a disposable [diagnostic](../../firmware/diagnostic/main/audio.c)
 keep the two tones, GPIO49 high, unity gain, 16-bit codec words and
 64-frame descriptors at 16 kHz.
 Allocate both channels together. Initialise standard TX then TDM RX,
@@ -95,7 +95,7 @@ For each row write (0x23, 0xF0) in order (00,12), (80,12), (80,1A),
 descriptor each. Send (n, −2n) for n = 1000…2535. In 32-bit containers
 put these in the high halves and 1234/4321 hex in the low halves.
 Wait 24 ms after each block of 24 before changing controls or stopping.
-Compare the last read, [trace and speaker](verification.md#es8389).
+Compare the last read, [trace and speaker](audio.md#es8389).
 
 | TX data / slot | RX slots × data / slot | RX_CONF1 | RX_TDM_CTRL | Last read with stock part |
 | --- | --- | --- | --- | --- |
@@ -115,7 +115,7 @@ Starting phase can vary.
 The part declined four slots, so no four-channel `I2sIn` reached the
 emulator. In a disposable part accept four-slot RX and fill each
 frame with the four markers from the
-[mask probe](verification.md#tdm-receive-masks), using the sent frame
+[mask probe](audio.md#tdm-receive-masks), using the sent frame
 count as the index. All five masks across four settings matched the probe’s
 observed layout by CRC32. In both runs all 768 active TX packets matched
 the stimulus at 4 ms intervals within each burst. Every mono sample matched the
@@ -137,7 +137,7 @@ before adding a feedback path.
 
 ## Reproduce
 
-Use the [verified ZIP](hardware.md#reconciling-the-sources), ESP-IDF 6.1
+Use the [verified ZIP](../hardware.md#reconciling-the-sources), ESP-IDF 6.1
 and fresh copies of the projects under `2-Program Example/ESP-IDF_6.1.0`.
 Keep the supplied sdkconfig. Build each with `idf.py --preview merge-bin`
 and use disposable copies of `build/merged-binary.bin`. Use the [native
@@ -146,9 +146,9 @@ launcher](guition.md#reproduce) with UART0, 16 MiB PSRAM and the same
 codec WAV in separate runs. Compare the raw stereo WAV payload with
 the codec run's `I2sOut.pcm` bytes concatenated in trace order.
 Check the mono WAV separately against the expected gain and mix.
-See [recording](../tests/firmware/native.ts) for the two codec outputs.
+See [recording](../../tests/firmware/native.ts) for the two codec outputs.
 
-In addition to the [GDB reads](verification.md#guest-pad-readback),
+In addition to the [GDB reads](../verification.md#guest-pad-readback),
 read four words at base + 0x20 and two at base + 0x50 on the active
 controller (I²S0 at `0x20387000`, I²S1 at `0x20388000`). For TX use
 [registers][regs] 0x24 bits 26–21 for BCLK divisor, 0x2C bits 18–14
@@ -158,7 +158,7 @@ except on the BSP (`0xf8fbc01f`). Compare the rate with I2sFormat or
 the raw WAV and guest log.
 
 - **Microphone.** Run `ES8389` unchanged. Start silent, then at 1.9 s
-  set [mic 1](verification.md#es8389) to 1 kHz. At 3.5 s disable it
+  set [mic 1](audio.md#es8389) to 1 kHz. At 3.5 s disable it
   and set mic 2 to 2 kHz. At 5.1 s restore mic 1. Capture at 6.5 s.
   Stop 900 ms later. Include I2sIn in the log. Each channel had 62,400 nonzero samples
   at ±10,000, with 7,800 and 15,600 sign changes respectively.
@@ -181,7 +181,7 @@ the raw WAV and guest log.
   before `i2s_new_channel` silenced the tail. Restoring the default
   reproduced it byte for byte. The configured ten 480-frame buffers
   explain the repeat length. Every mono sample matched the
-  [speaker model](hardware.md#speaker-and-headphones) with both DACs
+  [speaker model](../hardware/audio.md#speaker-and-headphones) with both DACs
   at 0xBA (−2.5 dB).
 - **Recorder control.** On the rebooting image the WAV writer kept its
   initial 16 kHz rate and omitted 44.1 kHz audio with a warning.
@@ -193,15 +193,15 @@ the raw WAV and guest log.
 - **Factory control.** The V1.0 screen showed TEST. All 597,760 frames
   matched raw I²S1 and all mono samples matched at −11.5 dB. Its single
   turn produced 60,160 exact source frames followed by silence. The
-  [factory pause](verification.md#factory-playback-pause) is distinct
+  [factory pause](factory.md#factory-playback-pause) is distinct
   from the ZIP demo's repeating tail.
 
 ## What the emulator can detect
 
-In a disposable [diagnostic](../firmware/diagnostic/main/audio.c), test
+In a disposable [diagnostic](../../firmware/diagnostic/main/audio.c), test
 the default, add `put(codec, 0x02, 0x40)` after reset, then change
 `.mclk` to 48, remove the extra write and finally restore the default.
-Rebuild each and run the [same ES8389 assertions](verification.md#es8389).
+Rebuild each and run the [same ES8389 assertions](audio.md#es8389).
 In separate runs take the register snapshot 100 ms after sending A.
 GPIO48 switched between selector 256 with output disabled and I²S0 MCLK
 selector 26 with output enabled. All four combinations passed both tone
@@ -209,7 +209,7 @@ checks and the five 64-frame playback patterns. Idle spacing varied by
 one buffer. Moving only DOUT from 45 to 48 instead failed on the missing
 TX format. Restoring 45 passed.
 
-Keep the [board](../board.json) unchanged. The [upstream interface][abi]
+Keep the [board](../../board.json) unchanged. The [upstream interface][abi]
 routes data by pad and supplies the format without requiring clocks.
 It cannot establish clock presence, physical contention, or analogue output.
 

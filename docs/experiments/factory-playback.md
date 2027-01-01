@@ -1,12 +1,12 @@
 # Factory V1.0 playback observations
 
-These local emulator runs supplement the [two-WAV integration test](verification.md#factory-player-controls).
-They record how one [firmware image](evidence/README.md#source-identity) responded
-to particular inputs. Use the [ES8389 diagnostic](verification.md#es8389)
+These local emulator runs supplement the [two-WAV integration test](factory.md#factory-player-controls).
+They record how one [firmware image](../evidence/README.md#source-identity) responded
+to particular inputs. Use the [ES8389 diagnostic](audio.md#es8389)
 to check the codec independently of file decoding and player controls.
 
 In these runs **B** means a 75 ms low pulse on GPIO2 and **A** the
-same pulse on GPIO3. The [physical dial](hardware.md#dial) still
+same pulse on GPIO3. The [physical dial](../hardware/inputs.md#dial) still
 needs measurement.
 
 GUITION’s [F318 booklet][music-zip] (`1-Instructions`, pp. 5–6, §2)
@@ -21,7 +21,7 @@ defines the V1.0 player controls.
 
 ## Dial timing and duration
 
-Repeat the [pause experiment](verification.md#factory-playback-pause)
+Repeat the [pause experiment](factory.md#factory-playback-pause)
 with the two-file card, starting with one B and timing a second A or B
 from `Playing : /music/HALF.WAV`. Across six fresh runs the title
 remained HALF at each capture and only one file start was logged.
@@ -33,7 +33,7 @@ distinguish a resumed track from a dial click or a restart.
 
 **Playback duration.** Each row below used the same two 163,840-frame
 files and the same input timing except for the number of
-[75 ms B pulses](hardware.md#dial), 150 ms apart. A single burst of
+[75 ms B pulses](../hardware/inputs.md#dial), 150 ms apart. A single burst of
 nonzero stereo frames followed each group.
 
 | B pulses | Consecutive frames from HALF | Track finished |
@@ -57,8 +57,8 @@ track playing.
 **I²S continued at 44.1 kHz through silence.** The guest played HALF
 once and sent stereo zeros until the end of the observation window.
 With a swipe and two more B pulses, TEST played in both formats. All
-256-frame buffers met the [timing check](verification.md#factory-playback-pause)
-and every recorded mono sample matched the [calculated mix](verification.md#factory-music-playback).
+256-frame buffers met the [timing check](factory.md#factory-playback-pause)
+and every recorded mono sample matched the [calculated mix](factory.md#factory-music-playback).
 
 | Two-file card | First track | Trailing stereo zero frames | After manual selection |
 | --- | --- | ---: | --- |
@@ -72,12 +72,12 @@ fresh V1.0 sessions with list repeat highlighted by default.
    sine wave in both channels, peak 10,000. Use 441 Hz for HALF and
    882 Hz for TEST. Encode copies with LAME 4.1 using
    `-t --noreplaygain -m s -b 128`. Adapt a disposable copy of the
-   [FAT16 writer](../tests/firmware/music.ts) to omit its shared WAV
+   [FAT16 writer](../../tests/firmware/music.ts) to omit its shared WAV
    header and PCM length assertion. Copy each complete file verbatim
    with its own extension and byte length. Mount the card read-only in
    slot 0. Check each file alone, then put TEST followed by HALF in
    MUSIC, one format per card.
-2. After [opening the player](../tests/firmware/factory.ts), schedule
+2. After [opening the player](../../tests/firmware/factory.ts), schedule
    ten B pulses starting at 10 ms, 150 ms apart. End at 16,000 ms from
    scheduling. Each two-file run contained 944,128 stereo frames including
    startup. Count zeros after the last nonzero stereo frame.

@@ -18,8 +18,11 @@ traces and generated images out of Git.
   [source discrepancies](docs/hardware.md). Specify diagnostic pins
   independently of `board.json`. Distinguish emulated observations from
   physical measurements.
-- **When changing pixels or SPI**, check the [display profile](docs/display.md)
-  for colour polarity, transfer boundaries and pin routing limits.
+- **When changing pixels or SPI**, check the [display profile](docs/hardware/display.md)
+  for colour polarity and transfer boundaries. Check [pin routing limits](docs/experiments/display.md#spi-routing).
 - **When changing factory tests**, preserve the [original captures and their provenance](docs/evidence/README.md).
   Require independent evidence before updating expected results.
 - **When planning hardware work**, consult the [roadmap](docs/roadmap.md).
+  Record findings in the relevant [hardware topic](docs/hardware.md)
+  and [experiment](docs/verification.md#reproduce-a-result). For physical
+  tests, start with the [measurement plan](docs/measurements.md).
