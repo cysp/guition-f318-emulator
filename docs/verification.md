@@ -474,6 +474,25 @@ The 27-minute digest came from a visually checked sequence with turns
 successful swipe. Preserve the original captures. For new references,
 record the firmware identity, inputs and independent observations.
 
+### Factory PSRAM
+
+The [S31 default][psram] explains the 16 MB reported in the original
+[boot log](evidence/boot-excerpt.txt). To test the alternatives in the
+[board sources](hardware.md#reconciling-the-sources), use a fresh copy
+of the same V1.0 image and the blank read-only card in slot 0 for each
+[native run](#native-control). Vary only `--psram-size` in the order
+`16M`, `8M`, `32M`, `16M`. Capture the clock 1,300 virtual ms after
+`BOOT_FINISHED`, send `part dial input b` and capture the timer 500 ms later.
+
+On Apple Silicon with esp-emu 1.7.0, all four boots reported the requested
+size and `SPI SRAM memory test OK`. The [reference regions](../tests/firmware/references.ts)
+matched `clock.png` and `start.png` (25 minutes) byte for byte each time.
+The guest reported `Psram cache size` of 716 KB at 8 MiB and 3072 KB at
+16 and 32 MiB. This short path cannot establish the installed capacity
+or the memory needed for sustained media playback.
+
+[psram]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/CLI.md#psram-size
+
 ### Factory music playback
 
 Booting to the clock and turning the dial once yielded 82,176 silent
