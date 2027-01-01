@@ -215,6 +215,37 @@ width fell to 1 and the [controller’s CTYPE register][ctype] changed from
 1 to 0. The test checks both settings. This verifies the guest’s four-bit
 configuration and data delivery. Individual data lines remain unverified.
 
+#### Can the same pins select either slot?
+
+Sheets `PWR` (CARD1) and `S31` route the socket to GPIO20–25. The ZIP
+demo's `device/sd_card.c` uses [ESP-IDF's S31 default, slot 0][default-slot].
+The [BSP][sd-bsp] explicitly selects slot 1. [Board Manager 0.7.3~1][bm]
+copies that value into the host configuration. On S31 [neither slot
+supports GPIO matrix routing][sd-ll]. The [driver][sd-host] uses the
+[slot's fixed pads][sd-pads] even when the caller supplies pin numbers.
+
+To compare, change only `host.slot` in `probe_sdmmc`, rebuild the guest
+and boot each image with the same test card attached first with
+`--sd card.img,ro,slot=0` and then with `slot=1`. On esp-emu 1.7.0,
+`gpio_get_io_config` after `sdmmc_host_init_slot` showed the following
+groups changing from their initial mux settings.
+
+| Guest slot | Pads configured | Card on 0 | Card on 1 |
+| --- | --- | --- | --- |
+| 0 | GPIO20–25 | CTYPE 1, CRC 644103cf | timeout |
+| 1 | GPIO35–40 | timeout | CTYPE 2, CRC 644103cf |
+
+Changing only the slot 0 guest’s CLK field to GPIO39 also left the pad group
+and CRC unchanged. Matching the virtual card to a slot 1 guest can hide a board
+wiring error. Keep slot 0 for the F318. Confirm the delivered revision
+and probe CLK, CMD and D0–D3 during a read before claiming physical support.
+
+[default-slot]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/include/driver/sdmmc_default_configs.h#L25-L32
+[sd-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L122-L141
+[bm]: https://github.com/espressif/esp-board-manager/blob/a00b85b22c28831693529a6af01a1f842529ae3b/esp_board_manager/devices/dev_fs_fat/dev_fs_fat_sub_sdmmc.c#L55-L89
+[sd-ll]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/hal/sdmmc_ll.h#L91
+[sd-host]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1315-L1348
+[sd-pads]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/soc/sdmmc_pins.h#L9-L23
 [ctype]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/sdmmc_struct.h#L245-L265
 
 ## Rust interrupt control
