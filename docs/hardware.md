@@ -228,6 +228,15 @@ physical clipping and rounding behaviour.
 
 [frame-read]: https://github.com/espressif/esp-emulator/blob/v1.7.0/esp-part/src/lib.rs#L577-L584
 
+Register 0x44 selects the DAC sources ([Everest, p. 27][es89]).
+Bit 5 selects DAC2 for the left output and bit 4 selects DAC1 for
+the right. The model selects independently from the two channels
+after mute and gain. Setting both swaps the channels, which an equal
+mono sum cannot distinguish. The [source selection probe](verification.md#playback-in-32-bit-slots)
+uses unity gain and no mute. The ordering relative to these controls
+is a modelling choice pending physical measurements. The low four
+mixing bits remain unsupported.
+
 To diagnose silence, compare I²S frame timing and both PCM channels
 with the DAC controls, GPIO49 and the recorded mono samples. The
 [ES8389 diagnostic](verification.md#es8389) produces silence by channel

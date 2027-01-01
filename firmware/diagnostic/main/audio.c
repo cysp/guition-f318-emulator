@@ -143,6 +143,12 @@ static void transmit(i2c_master_dev_handle_t codec,
     burst(tx, bits);
     ESP_ERROR_CHECK(gpio_set_level(pa, 1));
     burst(tx, bits);
+    put(codec, 0x44, 0x20);
+    burst(tx, bits);
+    put(codec, 0x44, 0x10);
+    burst(tx, bits);
+    put(codec, 0x44, 0);
+    burst(tx, bits);
   }
   ESP_ERROR_CHECK(i2s_channel_disable(tx));
   ESP_ERROR_CHECK(i2s_del_channel(tx));
