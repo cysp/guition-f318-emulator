@@ -405,6 +405,59 @@ physical hardware.
 
 [pcm]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/PART_ABI.md#L478-L511
 
+#### Playback in 32-bit slots
+
+Send `T` instead of `A` in a fresh session, then `Q`. Expect eleven TX
+lines, sync 84 and sync 81. The [test](../tests/firmware/diagnostic.test.ts)
+compares the guest CRC and write length with an independent buffer, then
+checks every stereo byte in trace order and every mono WAV sample.
+The following readings are from ESP-IDF 6.1 and esp-emu 1.7.0 on Apple Silicon,
+I²S0 stereo at 16 kHz, GPIO45 DOUT, GPIO44 BCLK and GPIO46 WS.
+
+| Data / slot | TX_CONF | TX_CONF1 | BCLK divisor | TX format bits | Bytes / 64 frames | CRC32 |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| 16 / 16 | 00e8f214 | 787bc00f | 8 | 16 | 256 | 872f9f03 |
+| 16 / 32 | 0068f214 | f8fbc01f | 4 | 16 | 256 | 872f9f03 |
+| 32 / 32 | 0068f214 | f8ffc01f | 4 | 32 | 512 | e7984c02 |
+
+The [driver][tx-driver] sizes DMA from data bits. The [HAL][tx-hal]
+sets both widths. Decode TX_CONF1 bits 18–14, 31–27 and 8–0 plus one
+for valid bits, slot clocks and WS width. TX_CONF has MSB shift and
+left alignment set. Its BCK divider field plus one gives the divisors
+above. The [S31 TRM pre-release v0.3][tx-trm] pp. 1112–1114 specifies
+low zero padding. The [part ABI][pcm] reports containers. Widening only
+the slot produced no new TX format message. Each running channel sent
+64 frames every 4 ms, with gaps on teardown and restart.
+
+For each row, address 0x10 acknowledged 0x40 = 0x60 then 0x80. The
+first left word arrived as `34 12` or `ef cd 34 12`. With that word in
+both channels the [speaker](hardware.md#speaker-and-headphones) gave
+4660 except when both data and DAC words were 32 bits, which gave 4661.
+Two −1 words at 32/32 gave −1 with the 16-bit DAC and zero with the
+32-bit DAC. The original part silenced the second burst and stopped
+exporting samples at 32/32. Forcing truncation before gain also failed
+with both widths set to 32.
+
+The last five bursts keep 32/32 and test DAC1 +20 dB, linked gain,
+DAC2 mute, unity with GPIO49 low and restoration high. For example,
+0x1c000 and 0x2c000 at linked gain give (18 + 28) / 2 = 23.
+PA shutdown leaves the stereo bytes unchanged.
+
+**Separate recorder controls.** At 48 kHz, repeat just the 32/32 pair
+with three DMA descriptors, 70 ms settling and 511 then 512 frames
+per write and requested descriptor. ESP-IDF limited descriptors to
+511 frames (4088 bytes). The 4096-byte write continued in the next
+descriptor. In local runs the separate `--i2s-instance 0 --i2s-wav raw.wav`
+PCM matched the trace byte for byte (7154 and 7665 total frames).
+All mono samples matched, including 1022 and 1024 stimulus frames.
+The raw recorder took TX away from the codec. Changing rate from 16
+to 48 kHz in another run changed the trace format but `--part-wav`
+warned and omitted the new rate. Keep sample comparisons at one rate.
+
+[tx-driver]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_i2s/i2s_std.c#L139-L153
+[tx-hal]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_i2s/i2s_hal.c#L153-L173
+[tx-trm]: https://documentation.espressif.com/esp32-s31_technical_reference_manual_en.pdf#page=1112
+
 #### Capture in 32-bit slots
 
 **The emulated S31 stores 16-bit samples in two bytes even when each

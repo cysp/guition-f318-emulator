@@ -88,7 +88,8 @@ physical F318 yet.
 - The [ES8389 diagnostic](docs/verification.md#es8389) uses two synthetic
   microphone inputs and records the mono speaker mix to WAV. The model
   supports [16- and 32-bit stereo capture](docs/verification.md#capture-in-32-bit-slots)
-  with 16-bit synthetic signals. Playback uses 16-bit stereo.
+  with 16-bit synthetic signals. The [playback probe](docs/verification.md#playback-in-32-bit-slots)
+  checks 16- and 32-bit stereo against the 16-bit mono export.
   The viewer has no live audio.
 - The [haptic sequencer](docs/hardware.md#haptic-driver) supports
   internal triggers and cancellation without physical vibration.

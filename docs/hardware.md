@@ -210,9 +210,23 @@ On `P_ES8389`, LOUTP and ROUTP feed the PJ-342 jack (CN3). The jack switches
 feed the mono NS4150B amplifier and speaker U24 through equal 10 kΩ
 resistors R55/R56. This predicts that inserting a plug disconnects the
 speaker and that equal signals of opposite phase cancel in the mono mix.
-The [NS4150B][amp] (§9.5) shuts down with CTRL low. R32 pulls it low.
+The [NS4150B][amp] (v1.1, p. 7, §9.5) shuts down with CTRL low. R32 pulls it low.
 The model assumes an empty jack and averages the signed DAC samples
 when GPIO49 is high. It omits amplifier gain and the output filters.
+
+For [playback](verification.md#playback-in-32-bit-slots), register 0x40
+bits 7–5 select 16 (011) or 32 (100) serial bits per DAC word
+([ES8389 Rev 1.0][es89], pp. 26–28). Following [NXP UM11732 Rev 3.0,
+p. 4][philips], keep the high bits and zero-fill missing low bits.
+[Frame::read][frame-read] already left-aligns the signed container.
+The model applies 0x46 and 0x47 gain to the selected words, using
+0x46 for both when 0x43 bit 6 is set. It rounds each channel to
+the nearest signed 16-bit count (ties away from zero), saturates,
+then truncates the mean toward zero. This preserves the existing WAV
+convention. Serial width does not establish converter precision or
+physical clipping and rounding behaviour.
+
+[frame-read]: https://github.com/espressif/esp-emulator/blob/v1.7.0/esp-part/src/lib.rs#L577-L584
 
 To diagnose silence, compare I²S frame timing and both PCM channels
 with the DAC controls, GPIO49 and the recorded mono samples. The
@@ -259,8 +273,8 @@ both channels directly in the guest. Three widths matter.
 
 The [model](../parts/init_stub/src/es8389.rs) implements a subset of
 [Everest’s ES8389 Rev 1.0][es89] (pp. 9, 16, 22–24, 26–28, 35, 37–38).
-It accepts normal-polarity stereo I²S with 16- or 32-bit capture
-and 16-bit playback. Register 0xF3 releases
+It accepts normal-polarity stereo I²S with 16- or 32-bit words
+in either direction. Register 0xF3 releases
 isolation. Registers 0x20 and 0x40 select the ADC and DAC formats and
 mute channels independently. The ZIP driver’s `es8389_set_mute` writes
 0x20, so it affects capture. Digital volume steps are 0.5 dB with unity
