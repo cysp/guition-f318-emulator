@@ -99,7 +99,7 @@ export function run(
     console?: "usb-jtag" | "uart0";
     audio?: keyof typeof audioFilters;
     psramMiB?: 8 | 16 | 32;
-    hostTimeoutMs?: number;
+    hostTimeoutSeconds?: number;
     failure?: RegExp;
   } = {},
 ) {
@@ -109,6 +109,7 @@ export function run(
   if (options.board) writeFileSync(cwd + "/board.json", JSON.stringify(options.board));
 
   const boot = firmware === null ? ["--strap-mode", "0x02"] : ["--firmware", resolve(firmware)];
+  const timeout = options.hostTimeoutSeconds ?? (firmware === null ? 4 : 30);
   const result = spawnSync(
     resolve("dist/esp-emu"),
     [
@@ -130,13 +131,13 @@ export function run(
       "trace.jsonl",
       ...audioArgs(options.audio),
       "--timeout",
-      firmware === null ? "4s" : "30s",
+      timeout + "s",
       ...sdCardArgs(cwd, options.card, options.replacement),
     ],
     {
       cwd,
       encoding: "utf8",
-      timeout: firmware === null ? 5000 : (options.hostTimeoutMs ?? 35000),
+      timeout: timeout * 1000 + (firmware === null ? 1000 : 5000),
       killSignal: "SIGKILL",
       env: { ...process.env, ESP_EMU_DISABLE_AUTOUPDATES: "1", RUST_LOG: "warn" },
     },

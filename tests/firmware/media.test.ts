@@ -19,7 +19,10 @@ function playbackBoundaries(trace: Trace) {
       else assert.equal(boundaries.length, 5, "expected swipe before clock turn");
     }
     // End the last playback window at the start of the return swipe.
-    if (part === "touch" && msg.PulseDrive && boundaries.length === 4) boundaries.push(frames);
+    if (part === "touch" && msg.PulseDrive && boundaries.length === 4) {
+      assert.deepEqual(msg.PulseDrive, { pin: 8, first_level: false, widths_ns: [1000000] });
+      boundaries.push(frames);
+    }
   }
   assert.equal(turns, 5); // Four music turns, then one on the clock.
   return boundaries;
@@ -89,7 +92,7 @@ for (const psramMiB of [8, 16, 32] as const) {
         delay(800),
         snap("next"),
       ],
-      { card, psramMiB, audio: "turns", hostTimeoutMs: 90000 },
+      { card, psramMiB, audio: "turns", hostTimeoutSeconds: 85 },
     );
 
     assert.equal(stdout.split("BOOT_FINISHED").length - 1, 1);
