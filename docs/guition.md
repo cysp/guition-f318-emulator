@@ -161,12 +161,29 @@ before reading samples. In a disposable copy of `main/test_audio.c`
 set `format.channel_mask = 15;` after `format.channel = 4;`. This let
 the test report completion. Restoring mask 1 restored the error.
 
-With the full mask and the 45/47 map, setting [1 and 2 kHz inputs](verification.md#es8389)
-250 ms before the press still yielded only silence. All 255,600 mono
-samples were zero at 11 seconds after release. RX requested two 32-bit slots at
-16 kHz. The [virtual codec](../parts/init_stub/src/es8389.rs) supplies
-only two 16-bit slots. The full mask changes the capture layout and
-does not establish correct microphone selection or duration.
+With the full mask and the 45/47 map, set the [1 and 2 kHz inputs](verification.md#es8389)
+250 ms before the press and wait 11 seconds after release. Include
+`I2sIn` in the trace filter. The driver mapped four 16-bit channels
+to two 32-bit words at 16 kHz. The ES8389 ADC stayed at 16 bits
+(0x20 = 0x60), with TDM and DAC reference insertion off.
+
+With the same modified image, the original codec sent no input at
+that width. All 255,600 mono output samples were zero. With
+[32-bit capture](verification.md#capture-in-32-bit-slots) the display
+again reported completion, but now 120,000 mono samples were nonzero.
+The unmodified example still failed at channel selection.
+
+**Check the buffer before replay.** Print the first 64 signed 16-bit
+values and CRC32 of all 160,000 bytes after the read loop in
+`capture()`. The buffer matched the start of the 32-bit RX stream
+(CRC32 `23d86a73`). Little-endian halfwords repeated in the order
+zero, ADC1, zero, ADC2. The two active positions had 2,500 and 5,000
+sign changes over 20,000 stereo frames. At 16 kHz this is **1.25 seconds
+of stereo input**. The example treated all 80,000 halfwords as mono
+samples, duplicating each to both channels for three frames at 48 kHz.
+All five seconds of replay matched that layout and the expected
+−16.5 dB mix. This does not demonstrate five seconds of capture
+from one microphone.
 
 ## Battery ADC
 
