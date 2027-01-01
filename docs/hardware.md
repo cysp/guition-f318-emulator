@@ -35,6 +35,18 @@ settings in the emulator.
 | SDMMC | The [BSP][devices] selects slot 1 but lists CLK on GPIO24, CMD on GPIO25 and D0–D3 on GPIO20–23. These match the ZIP demo’s `pinconfig.h` and [ESP-IDF slot 0][sd-pins]. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The [diagnostic](verification.md#sdmmc) checks slot 0 with the controller in four-bit mode. |
 | LEDs | Sheets `S31`, `P_CONN` and `P_RGB` tie GPIO61 to BOOT and twelve WS2812E-1313 LEDs (LED13 then LED2–LED12). The [BSP][devices] specifies GRB order and 10 MHz RMT without DMA. | The [ring diagnostic](verification.md#ws2812-ring) latches all twelve colours. Factory V1.0 requests RMT DMA, which esp-emu 1.7.0 does not implement. |
 
+### USB-C orientation
+
+GUITION's booklet (p. 3) and Getting Started (p. 2) specify plug
+notch down for programming and up for file transfer. On `P_PWR`,
+USB3 has separate data pairs. Trace A6/A7 through `ESP_USB_P/N` to
+`S31` U1 pins 44/45 (high-speed OTG), and B6/B7 through `USB_DP/DN`
+to GPIO34/33 (default USB Serial/JTAG). See the [S31 datasheet][usb]
+pp. 27–32. The emulator's console selection cannot establish which
+pair a particular plug orientation connects.
+
+[usb]: https://documentation.espressif.com/esp32-s31_datasheet_en.pdf#page=31
+
 ### Ring placement
 
 Align the outlines of `P-TOP` and `P-BOT` with USB3 at six o'clock and

@@ -303,20 +303,24 @@ Use disposable flash copies, esp-emu 1.7.0, 16 MiB PSRAM and the
 run. Take a screenshot 250 ms after the [factory player](#factory-playback-pause)
 reports `Playing`, or 900 ms after releasing the [GUITION test](guition.md#reproduce)
 button (speaker or SD). Allow another 6.8 seconds of guest time. For
-the GUITION SD run only, attach the card to slot 1. For the speaker
-test collect raw I²S0. When the screenshot appears, attach the
+the GUITION SD run only, attach the card to slot 1. For the [GUITION
+speaker test](guition.md#speaker) collect raw I²S0 in this run.
+When the screenshot appears, attach the
 [debugger](debugging.md) without an ELF and read the registers.
 
 ```gdb
 set architecture riscv:rv32
 target remote 127.0.0.1:1234
+# GPIO44–49 outputs, I²S0/1 data inputs, pad mux and GPIO_ENABLE1
 x/6wx 0x20583ba4
 x/wx 0x20583364
 x/wx 0x2058337c
 x/6wx 0x205820b0
 x/wx 0x20583040
+# GPIO8–17 mux and output selectors
 x/10wx 0x20582020
 x/10wx 0x20583b14
+# CTYPE, CNNT control and GPIO20–25 / GPIO35–40 mux
 x/wx 0x20342018
 x/wx 0x205883f4
 x/6wx 0x20582050
@@ -324,11 +328,13 @@ x/6wx 0x2058208c
 detach
 ```
 
-The first five commands after attachment cover GPIO44–49 output selectors,
-I²S0/1 data inputs, pad mux and GPIO_ENABLE1. Decode with the [factory IDF signal
+Decode with the [factory IDF signal
 map][factory-signals] (revision from the boot log), [IDF 6.1][idf-signals]
-and the [S31 manual][matrix-trm]. Repeat without GDB, logging
-`BusRequest,BusReply`. Match acknowledged writes to 0x10 by correlation
+and the [S31 manual][matrix-trm]. Repeat the audio runs without GDB
+using `--part-wav codec=speaker.wav` and logging
+`BusRequest,BusReply,I2sFormat,I2sOut`. Omit the raw recorder, which
+takes the transmitter away from the codec. Count the frames delivered
+to the codec and match acknowledged writes to 0x10 by correlation
 ID. [Everest Rev 1.0, pp. 16–17][clock-reg] defines register 0x02.
 
 | Guest | GPIO44–49 output selectors (decimal) | Data input selectors 28 / 34 | Codec 0x02 during playback |
@@ -344,11 +350,11 @@ the same 60,160 matching active frames. GUITION logged DIN 45 but only
 configured TX on 47 during the speaker test. Raw I²S0 contained
 255,360 frames and the codec saw none.
 
-The next two reads cover GPIO8–17. Both guests selected SPI2 D on
+Both guests selected SPI2 D on
 14 and HOLD on 17 (55 and 56). GPIO9 read mux 1 in factory and 0
 in GUITION, consistent with the [alternate D3 report](guition.md#display-and-touch).
-The final four reads cover CTYPE, CNNT control and the two SD pad groups
-in the [clock experiment](#does-the-card-require-a-routed-clock).
+See the [clock experiment](#does-the-card-require-a-routed-clock)
+for the SD pad groups.
 
 [factory-signals]: https://github.com/espressif/esp-idf/blob/0e6b480f858c69862ffb6001d96e9eef74599a6e/components/soc/esp32s31/include/soc/gpio_sig_map.h
 [idf-signals]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/include/soc/gpio_sig_map.h#L64-L128
@@ -564,7 +570,8 @@ selector (bit 0 at `0x205883f4`), then restore them in reverse order.
 Extend the [test pattern](../tests/firmware/diagnostic.test.ts) from
 sector 7 through 16 without restarting the byte index. Boot once per
 card. All ten CRCs matched Node's CRC32. In the middle row GPIO24
-selected ordinary GPIO (output selector 256, ENABLE bit 24 clear).
+selected ordinary GPIO (GPIO_FUNC24_OUT_SEL_CFG at `0x20583b54` read
+256, GPIO_ENABLE at `0x20583034` had bit 24 clear).
 Both runs still reported four-bit mode and replied to Q. Reading
 sectors 7–8 every time also preserved both original CRCs. The slot
 comparison tests controller and card selection. It cannot detect this
