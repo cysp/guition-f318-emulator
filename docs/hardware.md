@@ -24,7 +24,7 @@ The original investigation compared GUITION’s [peripherals][early] and
 | Display | [GUITION][gy] specifies a 45.68 mm active diameter. [BSP release 0.3.0][changes] pairs a QSPI display with CST816S touch. | The factory firmware uses a 360 × 360 window and the tearing effect (TE) signal on GPIO19. See the [display profile](display.md). |
 | I²C | The BSP assigns touch to bus 0 and audio to bus 1. The ZIP demo swaps controller numbers on the same pins. The touch configuration lists 0x2A. | Factory scans found 7-bit addresses 0x15 and 0x5A on bus 0 and 0x10 on bus 1. The virtual parts bind to SDA and SCL pins so the guest can choose its controllers. |
 | SDMMC | The [BSP][devices] selects slot 1 but lists CLK on GPIO24, CMD on GPIO25 and D0–D3 on GPIO20–23. These match the ZIP demo’s `pinconfig.h` and [ESP-IDF slot 0][sd-pins]. | Factory V1.0 mounted the card in slot 0 and timed out on slot 1. The [diagnostic](verification.md#sdmmc) checks slot 0 with the controller in four-bit mode. |
-| LEDs | Twelve WS2812 LEDs share GPIO61 with BOOT. The BSP drives them without DMA. | The stock decoder listens on GPIO61. The factory firmware requests RMT DMA, which esp-emu 1.7.0 does not implement. |
+| LEDs | Sheets `S31`, `P_CONN` and `P_RGB` tie GPIO61 to BOOT and twelve WS2812E-1313 LEDs (LED13 then LED2–LED12). The [BSP][devices] specifies GRB order and 10 MHz RMT without DMA. | The [ring diagnostic](verification.md#ws2812-ring) latches all twelve colours. Factory V1.0 requests RMT DMA, which esp-emu 1.7.0 does not implement. |
 
 ## Dial
 

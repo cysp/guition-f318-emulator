@@ -129,6 +129,37 @@ control connection. For automation, the [test launcher](../tests/firmware/native
 runs [native scripts](https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#run-scripts)
 and collects serial output, PNGs and a bus trace in a temporary directory.
 
+## WS2812 ring
+
+After rebuilding, run `npm run diagnostic`. The [ESP-IDF guest](../firmware/diagnostic/main/main.c)
+sends twelve distinct GRB triples on GPIO61, most significant bit first,
+using RMT without DMA. At 10 MHz the nominal high/low times are 300/1000 ns
+for zero and 800/700 ns for one. [Worldsemi, pp. 4–5][worldsemi] specifies
+at least 1.25 µs per bit and more than 280 µs low for reset. The guest
+leaves the output low. The [stock decoder][strip] needs only 50 µs low,
+so a decoded frame alone cannot establish timing compliance.
+
+In a [native session](#native-control), send
+`part ring state` after `ready`. Expect `frames=1 pixels=12` and indexed
+RGB values starting with red, green and blue and ending with `11=#123456`.
+
+The [host test](../tests/host/guest.test.ts) checks every colour after
+boot, chip reset (two frames) and process restart (one frame). The guest
+disables RMT after transmission but reserves the channel until reset to
+hold DIN low. Deleting it [disables GPIO output][destroy]. In esp-emu
+1.7.0 this raised GPIO61, and the decoder counted an extra leading bit
+on the next boot. Pixel 0 changed from `#ff0000` to `#7f0080`.
+
+Run `npm run factory` separately with the [local V1.0 image](#factory-acceptance).
+The native test checks esp-emu’s report of a DMA request on RMT TX
+channel 3. In a separate run 100 virtual ms after `BOOT_FINISHED`, the
+ring reported `frames=0 pixels=0`. The test checks the request without
+requiring the emulator to keep producing zero frames.
+
+[worldsemi]: https://www.world-semi.com/downloads/datasheets/en/ws2812e-1313-2.1.pdf#page=4
+[strip]: https://github.com/espressif/esp-emulator/blob/v1.7.0/examples/parts/ws2812/README.md
+[destroy]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_rmt/src/rmt_tx.c#L213-L218
+
 ## ESP-IDF observations
 
 To inspect the diagnostic in the browser, run

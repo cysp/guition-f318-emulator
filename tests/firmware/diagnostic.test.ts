@@ -159,8 +159,9 @@ function records(text: string) {
 }
 
 void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) => {
-  const { stdout, pixels, trace } = run(t, diagnostic, plan, { console: "usb-jtag" });
+  const { stdout, stderr, pixels, trace } = run(t, diagnostic, plan, { console: "usb-jtag" });
   assert.deepEqual(records(stdout), want);
+  assert.doesNotMatch(stderr, /RMT: TX ch\d+ DMA mode requested/);
   for (const name of frameNames) assert(pixels(name).equals(image(name)), name);
   traceCheck(trace);
   spiRouting(t, stdout, trace);

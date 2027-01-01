@@ -1,6 +1,7 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
+#include "driver/rmt_tx.h"
 #include "driver/sdmmc_host.h"
 #include "driver/spi_master.h"
 #include "driver/usb_serial_jtag.h"
@@ -55,6 +56,42 @@ static void event(const char *kind, int a, int b, int c) {
 }
 
 // Board pins are independent of the virtual wiring under test.
+static void light_ring(void) {
+  // Twelve GRB triples, most significant bit first.
+  static const uint8_t grb[][3] = {
+      {0x00, 0xff, 0x00}, {0xff, 0x00, 0x00}, {0x00, 0x00, 0xff},
+      {0x23, 0x01, 0x45}, {0x89, 0x67, 0xab}, {0xcd, 0xef, 0x12},
+      {0x80, 0x40, 0x20}, {0x10, 0x08, 0x04}, {0x02, 0x01, 0x80},
+      {0x55, 0xaa, 0x33}, {0xcc, 0x66, 0x99}, {0x34, 0x12, 0x56},
+  };
+  rmt_tx_channel_config_t config = {
+      .gpio_num = 61,
+      .clk_src = RMT_CLK_SRC_DEFAULT,
+      .resolution_hz = 10000000,
+      .mem_block_symbols = 48,
+      .trans_queue_depth = 1,
+      .flags.with_dma = false,
+  };
+  // WS2812E-1313, p. 4. Each tick is 100 ns at 10 MHz.
+  rmt_bytes_encoder_config_t bits = {
+      .bit0 = {.level0 = 1, .duration0 = 3, .duration1 = 10},
+      .bit1 = {.level0 = 1, .duration0 = 8, .duration1 = 7},
+      .flags.msb_first = true,
+  };
+  // Keep GPIO61 assigned for this boot. Deleting the channel lets DIN
+  // rise, adding a leading bit to the next frame after a chip reset.
+  static rmt_channel_handle_t channel;
+  rmt_encoder_handle_t encoder;
+  ESP_ERROR_CHECK(rmt_new_tx_channel(&config, &channel));
+  ESP_ERROR_CHECK(rmt_new_bytes_encoder(&bits, &encoder));
+  ESP_ERROR_CHECK(rmt_enable(channel));
+  rmt_transmit_config_t tx = {.flags.eot_level = 0};
+  ESP_ERROR_CHECK(rmt_transmit(channel, encoder, grb, sizeof(grb), &tx));
+  ESP_ERROR_CHECK(rmt_tx_wait_all_done(channel, 50));
+  ESP_ERROR_CHECK(rmt_disable(channel));
+  ESP_ERROR_CHECK(rmt_del_encoder(encoder));
+}
+
 static void start_panel(void) {
   gpio_config_t outputs = {.pin_bit_mask = (1ULL << 18) | (1ULL << 9),
                            .mode = GPIO_MODE_OUTPUT};
@@ -130,6 +167,7 @@ void app_main(void) {
 
   probe_sdmmc();
   start_panel();
+  light_ring();
   ESP_ERROR_CHECK(gpio_install_isr_service(0));
   watch(19);
   watch(2);
