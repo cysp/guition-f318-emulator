@@ -1,3 +1,4 @@
 #pragma once
+#include <stdbool.h>
 
-void probe_audio(void);
+void probe_audio(bool playback_only);

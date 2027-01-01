@@ -8,6 +8,7 @@ import { diagnostic, want, image, frameNames } from "./diagnostic.ts";
 import {
   checkCodecFormats,
   recording,
+  monoSamples,
   cmd,
   snap,
   serial,
@@ -613,3 +614,142 @@ void test("esp-hal falling IRQ limitation isolated with upstream pushbutton", (t
     );
   }
 });
+
+function txBuffer(bits: number) {
+  const words = [
+    0x1234cdef, 0, 0, -0x23451234, 0x1234cdef, -0x1234cdef, 0x1234cdef, 0x1234cdef, -1, -1,
+    0x7fffffff, -0x80000000, 0x1c000, 0x2c000, 0x4000, 0xe000,
+  ];
+  const pattern = Buffer.alloc((words.length * bits) / 8);
+  for (const [i, word] of words.entries()) {
+    if (bits === 16) pattern.writeInt16LE(Math.floor(word / 65536), i * 2);
+    else pattern.writeInt32LE(word, i * 4);
+  }
+  return Buffer.alloc((64 * 2 * bits) / 8, pattern);
+}
+
+function checkTxRegisters(stdout: string) {
+  const writes = [...stdout.matchAll(/^TX conf=(\w+) conf1=(\w+) bytes=(\d+) crc=(\w+)/gm)];
+  const settings = writes.map(([, a, b, length, crc]) => {
+    const conf = Number("0x" + a);
+    const conf1 = Number("0x" + b);
+    assert.equal(conf & 0xa000, 0xa000); // MSB shift and left alignment
+    const data = ((conf1 >>> 14) & 31) + 1;
+    const slot = (conf1 >>> 27) + 1;
+    const ws = (conf1 & 0x1ff) + 1;
+    assert.equal(ws, slot);
+    const pcm = txBuffer(data);
+    assert.equal(Number(length), pcm.length);
+    assert.equal(Number("0x" + crc), crc32(pcm));
+    return [data, slot];
+  });
+  assert.deepEqual(settings, [
+    [16, 16],
+    [16, 16],
+    [16, 32],
+    [16, 32],
+    ...Array.from({ length: 7 }, () => [32, 32]),
+  ]);
+}
+
+void test("ES8389 playback separates TX data, slot and DAC word widths", (t) => {
+  const { stdout, trace, speaker } = run(
+    t,
+    diagnostic,
+    [
+      marker(want[0]),
+      serial("T"),
+      wait("@F1 1 sync 84", "2s"),
+      serial("Q"),
+      wait("@F1 2 sync 81"),
+      delay(20),
+    ],
+    { console: "usb-jtag", audio: "controls" },
+  );
+  assert.deepEqual(records(stdout), [want[0], "@F1 1 sync 84 0 0", "@F1 2 sync 81 0 0"]);
+  checkTxRegisters(stdout);
+  const transfers = i2c(trace, "codec", 1, 0x10);
+  assert.deepEqual(
+    transfers.slice(-12).map(({ write }) => write),
+    [
+      [0x40, 0x60],
+      [0x40, 0x80],
+      [0x40, 0x60],
+      [0x40, 0x80],
+      [0x40, 0x60],
+      [0x40, 0x80],
+      [0x46, 0xe7],
+      [0x43, 0x40],
+      [0x40, 0x81],
+      [0x40, 0x80],
+      [0x43, 0],
+      [0x46, 0xbf],
+    ],
+  );
+  checkTxSamples(trace, monoSamples(speaker(), 16000));
+});
+
+function* txPackets(trace: Trace) {
+  let bits = 0;
+  let enabled = false;
+  for (const { part, msg, t_ns } of trace) {
+    if (msg.GpioLevel?.pin === 49) enabled = msg.GpioLevel.level;
+    if (part !== "codec") continue;
+    if (msg.I2sFormat && !msg.I2sFormat.receive) {
+      bits = msg.I2sFormat.bits;
+      assert.deepEqual(msg.I2sFormat, { bits, channels: 2, receive: false, sample_rate_hz: 16000 });
+    }
+    if (!msg.I2sOut) continue;
+    const pcm = Buffer.from(msg.I2sOut.pcm);
+    assert.equal(pcm.length, (64 * 2 * bits) / 8);
+    yield { bits, enabled, pcm, t_ns };
+  }
+}
+
+function checkTxSamples(trace: Trace, speaker: Buffer) {
+  // Round and saturate each gained channel before truncating the mean toward zero.
+  const high = [2330, -4515, 0, 4660, -1, 0, 1, 0];
+  const full = [2330, -4514, 0, 4661, 0, 0, 2, 0];
+  const silent = [0, 0, 0, 0, 0, 0, 0, 0];
+  const bursts = [
+    high,
+    high,
+    high,
+    high,
+    high,
+    full,
+    [16383, -4514, 14053, 18714, 0, 0, 10, 2], // left x10
+    [16383, -16384, 0, 32767, 0, 0, 23, 6], // linked
+    [16383, 0, 16383, 16383, 0, 16383, 9, 1], // right muted
+    silent,
+    full,
+  ];
+  let frame = 0,
+    burst = 0,
+    last = 0;
+  for (const { bits, enabled, pcm, t_ns } of txPackets(trace)) {
+    // Permit a restart gap only between the three configurations.
+    if (last && Math.abs(t_ns - last - 4000000) > 62500) {
+      assert([2, 4].includes(burst) && t_ns > last + 4000000);
+    }
+    last = t_ns;
+    const active = pcm.some(Boolean);
+    const expected = active ? bursts[burst] : silent;
+    assert(expected);
+    if (active) {
+      assert.equal(bits, burst < 4 ? 16 : 32);
+      assert.deepEqual(pcm, txBuffer(bits));
+      assert.equal(enabled, burst !== 9);
+      burst++;
+    }
+    for (let i = 0; i < 64; i++, frame++) {
+      assert.equal(
+        speaker.readInt16LE(frame * 2),
+        expected[i % 8],
+        `burst ${burst}, frame ${frame}`,
+      );
+    }
+  }
+  assert.equal(burst, bursts.length);
+  assert.equal(speaker.length, frame * 2);
+}
