@@ -152,6 +152,26 @@ function traceCheck(lines: Trace) {
   }
 }
 
+function haptic(stdout: string, trace: Trace) {
+  assert.deepEqual(stdout.match(/^DRV2605L .+$/gm), [
+    "DRV2605L mode=0 library=6 sequence=82,84,00 go=1,0 cancel=1,0",
+  ]);
+  assert.deepEqual(i2c(trace, "haptic", 0, 0x5a), [
+    { write: [1, 0], read: [] },
+    { write: [0x1a, 0xb6], read: [] },
+    { write: [3, 6, 0x82, 0x84, 0], read: [] },
+    { write: [1], read: [0, 0, 6, 0x82, 0x84, 0] },
+    { write: [12, 1], read: [] },
+    { write: [12], read: [1] },
+    { write: [12], read: [0] },
+    { write: [4, 1, 0x8a, 1, 0], read: [] },
+    { write: [12, 1], read: [] },
+    { write: [12], read: [1] },
+    { write: [12, 0], read: [] },
+    { write: [12], read: [0] },
+  ]);
+}
+
 function records(text: string) {
   const tagged = text.match(/^[^\n]*@F1[^\n]*(?:\n|$)/gm) ?? [];
   for (const line of tagged) assert.match(line, /^@F1 [0-9]+ [a-z]+(?: -?[0-9]+){3}\r?\n$/);
@@ -164,6 +184,7 @@ void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) 
   assert.doesNotMatch(stderr, /RMT: TX ch\d+ DMA mode requested/);
   for (const name of frameNames) assert(pixels(name).equals(image(name)), name);
   traceCheck(trace);
+  haptic(stdout, trace);
   spiRouting(t, stdout, trace);
 
   // An extra write can leave the visible pixels unchanged.
