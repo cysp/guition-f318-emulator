@@ -14,31 +14,37 @@ ordinary unmodified firmware.
 
 ### Display and input
 
-Use the [addressing](experiments/display.md#resolution-and-addressing)
-and [pixel format](experiments/display.md#pixel-formats) controls to
-isolate command effects.
+The [command survey](experiments/display.md#command-coverage) found
+no missing standard command in the two observed startup and redraw
+paths. Start with pin independence across display and input.
 
-1. **Digital commands.** Compare the [write profile](hardware/display.md)
-   against the command tables. Trace page protection, read opcodes and
-   dummy cycles. Check whether replies reach the guest. Rank partial
-   display, scrolling and missing commands by observable effect.
-2. **Peripheral independence.** Initialise and reset GPIO18 and GPIO9
+1. **Peripheral independence.** Initialise and reset GPIO18 and GPIO9
    separately. Repeat [quad writes](experiments/guition.md#display-and-touch)
    while reading touch and haptics. Compare pin configuration, SPI
    reports, I²C replies and pixels before blaming a reported pad.
-3. **Touch.** Compare [register descriptions](hardware/inputs.md#touch).
+2. **Touch.** Compare [register descriptions](hardware/inputs.md#touch).
    Vary 0xED, 0xEE and 0xFA independently. Check ACK, readback, pulse
    width, coherent split reads and [short taps](experiments/touch.md#short-taps)
    with polling and IRQs. Identify variant-specific sleep and gesture
    controls before assigning semantics.
-4. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
+3. **Physical controls.** Trace EC1, EC2, BOOT and SW3 across assemblies.
    Sweep contact widths, spacing, reversals and overlaps in virtual time.
    Compare GPIO edges and [decoder counts](experiments/input.md#comparing-the-decoders)
    separately from [interactive scheduling](architecture.md#timing-and-ownership).
-5. **Timing and visibility.** Compare TE modes and scanline settings,
+4. **Timing and visibility.** Compare TE modes and scanline settings,
    sleep delays, blanking and PWM handover. Log requested pulses,
    guest edge timestamps and retained pixels. Separate polling jitter
    from the controller's programmed period.
+5. **More display commands.** Start with vertical scrolling (33h and
+   37h). Use fixed bands and a wrapped row marker with areas totalling
+   390 lines (Sitronix pp. 178, 185–186). Compare RDDIM and the visible
+   rows while retaining RAM. Then test RAMRD and RAMRDC against known
+   [mixed-format pixels](experiments/display.md#pixel-formats) and the
+   [read transport](experiments/display.md#register-readback). Defer
+   partial display until its controls are established. Page 164 calls
+   12h NOROFF and describes idle settings. Check the controller variant
+   before assigning it a partial area. Promote other reads or page keys
+   if a guest depends on them.
 
 ### Board dependencies and lower priorities
 

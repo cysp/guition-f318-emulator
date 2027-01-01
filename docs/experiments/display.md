@@ -121,6 +121,62 @@ passed both checks.
 
 [spi]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1918-L1992
 
+## Register readback
+
+After `npm run guests` and `npm run build`, run
+`node --test --test-name-pattern FASTREAD tests/firmware/diagnostic.test.ts`.
+The [guest](../../firmware/diagnostic/main/main.c) receives R after
+startup, writes MADCTL A8 and COLMOD 65 under INVON and reads 0B, 0C
+and 0D. It restores 00 and 55 and repeats all three reads. Check the
+entire original square and send Q. Expect these USB records after ready.
+
+```text
+@F1 1 panel 168 101 32
+@F1 2 panel 0 85 32
+@F1 3 sync 82 0 0
+@F1 4 sync 81 0 0
+```
+
+On Apple Silicon with esp-emu 1.7.0 the original part returned empty
+[BusReply][reply] messages with ack false. The guest saw 255 on
+every read. With the [read profile](../hardware/display.md#register-reads)
+both sets of replies matched the guest records. Masking COLMOD to IFPF
+alone gave 5 instead of 101. Omitting the COLMOD restoration left
+101 instead of 85 in the second report. Both checks passed after restoration.
+
+For the extended probe acquire the SPI bus around the sequence and log
+`BusRequest,BusReply`. Pair by correlation ID. Use 8-bit command 0B
+and 24-bit address `00 reg 00`. Set [variable dummy clocks][dummy]
+and receive eight bits. The [SPI trace][spi] reported one line, pins
+14 and 15, and each requested clock count.
+
+- Split 0C at the end of the address with `SPI_TRANS_CS_KEEP_ACTIVE`.
+  Set variable command and address lengths to zero in the receive
+  transaction. The guest still read 65 hex.
+- Repeat 0B with zero, seven and nine dummy clocks. All returned FF.
+- Write F0/F1 = 01/01 then MADCTL 00. Read 0B before and after F1/F0 =
+  10/00. The guest read FF then A8. Read 0C again to confirm 65 before
+  restoring the original settings.
+
+The [part tests](../../parts/st77916/src/tests.rs) also use a held
+header in TX bytes. Accepting seven clocks or answering on a vendor
+page failed the respective tests. Both passed after restoration.
+These are emulated observations. The [physical return path](../measurements.md#display-and-controls)
+and page behaviour need measurement.
+
+### Command coverage
+
+In the [unmodified runs](#unmodified-guests), neither guest requested
+SPI receive bytes. Both used this sequence of page writes (hex):
+`F0:28 F0:00 F0:01 F1:01 F1:10 F0:00 F0:02 F0:10 F3:10 F3:01 F0:00`.
+The initial 28 has no exact entry in the p. 142 enable table. Neither
+run isolates the effect of omitting a key. With F0 zero, both used
+11, 21, 29, 2A, 2B, 2C, 36 and 3A. Only V1.0 also used 35. Partial
+write windows alone provide no evidence for partial display mode.
+
+[reply]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1853-L1869
+[dummy]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_spi/src/gpspi/spi_master.c#L781-L785
+
 ## SPI routing
 
 Keep D0 on GPIO14. The [vendor archive](../hardware.md#reconciling-the-sources)

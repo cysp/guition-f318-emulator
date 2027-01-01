@@ -207,6 +207,31 @@ function records(text: string) {
   return tagged.map((line) => line.trimEnd());
 }
 
+void test("ST77916 FASTREAD returns address, pixel and image modes to ESP-IDF", (t) => {
+  const { stdout, pixels } = run(
+    t,
+    diagnostic,
+    [
+      marker(want[0]),
+      serial("R"),
+      wait("@F1 3 sync 82"),
+      snap("restored"),
+      serial("Q"),
+      wait("@F1 4 sync 81"),
+      delay(20),
+    ],
+    { console: "usb-jtag" },
+  );
+  assert.deepEqual(records(stdout), [
+    want[0],
+    "@F1 1 panel 168 101 32",
+    "@F1 2 panel 0 85 32",
+    "@F1 3 sync 82 0 0",
+    "@F1 4 sync 81 0 0",
+  ]);
+  assert(pixels("restored").equals(image("zero")));
+});
+
 void test("ESP-IDF USB, SPI, interrupts, raw reports and complete display", (t) => {
   const { stdout, stderr, pixels, trace } = run(t, diagnostic, plan, { console: "usb-jtag" });
   assert.deepEqual(records(stdout), want);

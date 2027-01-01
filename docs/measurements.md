@@ -57,7 +57,10 @@ cannot be observed, record the gap rather than inferring it from a pixel.
   one RAMWR, then repeat with the third in RAMWRC. Check whether the
   first pixel changes in each case. Repeat the [format probe](experiments/display.md#pixel-formats)
   with enlarged patches, varying blue bit 2 and padding independently.
-  Check the next pixel after each CS interruption.
+  Check the next pixel after each CS interruption. For [FASTREAD](hardware/display.md#register-reads)
+  observe both D0 and D1 during turnaround with the host releasing
+  the lines. Check dummy clocks, reset COLMOD and standard register
+  visibility through the documented vendor page sequence.
 
 - **Touch** — identify the fitted controller and firmware revision.
   Record its 7-bit address and ChipID at 0xA7. Capture GPIO8 alongside

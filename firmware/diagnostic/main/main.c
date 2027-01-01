@@ -58,6 +58,33 @@ static void event(const char *kind, int a, int b, int c) {
     abort();
 }
 
+static int panel_read(uint8_t reg) {
+  spi_transaction_ext_t t = {
+      .base = {.cmd = 0x0b,
+               .addr = reg << 8,
+               .rxlength = 8,
+               .flags = SPI_TRANS_USE_RXDATA | SPI_TRANS_VARIABLE_DUMMY},
+      .dummy_bits = 8};
+  ESP_ERROR_CHECK(spi_device_polling_transmit(panel, &t.base));
+  return t.base.rx_data[0];
+}
+
+static void panel_report(void) {
+  int mad = panel_read(0x0b);
+  int format = panel_read(0x0c);
+  event("panel", mad, format, panel_read(0x0d));
+}
+
+static void panel_probe(void) {
+  tx(0x36, (uint8_t[]){0xa8}, 1);
+  tx(0x3a, (uint8_t[]){0x65}, 1);
+  panel_report();
+
+  tx(0x36, (uint8_t[]){0}, 1);
+  tx(0x3a, (uint8_t[]){0x55}, 1);
+  panel_report();
+}
+
 // Board pins are independent of the virtual wiring under test.
 static void light_ring(void) {
   // Twelve GRB triples, most significant bit first.
@@ -341,6 +368,8 @@ void app_main(void) {
     if (n == 1) {
       if (b == 'A' || b == 'T')
         probe_audio(b == 'T');
+      if (b == 'R')
+        panel_probe();
       if (b == 'S')
         probe_sdmmc();
       if (b == 'V')

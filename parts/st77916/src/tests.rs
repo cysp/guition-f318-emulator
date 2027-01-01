@@ -358,3 +358,69 @@ fn invalid_format_and_clock_rewind_isolate_partial_writes() {
     cmd(&mut p, 0x2c, &[0, 4, 0]);
     assert_eq!(p.render().unwrap()[8..12], [0, 4, 0, 255]);
 }
+
+fn receive(p: &mut Panel, dummy_cycles: u32) -> Option<u8> {
+    let reply = p
+        .on_bus(&BusRequest {
+            correlation_id: 42,
+            op: Some(bus_request::Op::Spi(SpiTransfer {
+                dummy_cycles,
+                rx_lines: 1,
+                rx_len: 1,
+                ..Default::default()
+            })),
+        })
+        .unwrap();
+    assert_eq!(reply.correlation_id, 42);
+    assert_eq!(reply.op, BusOp::Spi as i32);
+    assert_eq!(reply.data.len(), usize::from(reply.ack));
+    reply.data.first().copied()
+}
+
+fn read(p: &mut Panel, reg: u8) -> Option<u8> {
+    send(p, 1, &[0x0b, 0, reg, 0], true);
+    receive(p, 8)
+}
+
+#[test]
+fn register_reads_follow_reset_and_page_selection() {
+    let mut p = panel();
+    cmd(&mut p, 0x36, &[0x48]);
+    cmd(&mut p, 0x3a, &[0x56]);
+    cmd(&mut p, 0xf0, &[1]);
+    cmd(&mut p, 0xf1, &[1]);
+    cmd(&mut p, 0x36, &[0]);
+    assert_eq!(read(&mut p, 11), None);
+    cmd(&mut p, 0xf1, &[16]);
+    cmd(&mut p, 0xf0, &[0]);
+    assert_eq!(read(&mut p, 11), Some(0x48));
+    assert_eq!(read(&mut p, 13), Some(0x20));
+    cmd(&mut p, 1, &[]);
+    assert_eq!(read(&mut p, 11), Some(0x48));
+    assert_eq!(read(&mut p, 12), Some(0x56));
+    assert_eq!(read(&mut p, 13), Some(0));
+
+    p.on_pins(128, 0);
+    assert_eq!(read(&mut p, 12), None);
+    p.on_pins(128 | (1 << 18), 1);
+    assert_eq!(read(&mut p, 11), Some(0));
+    assert_eq!(read(&mut p, 12), Some(6));
+}
+
+#[test]
+fn fastread_requires_a_selected_header_and_eight_dummy_clocks() {
+    let mut p = panel();
+    for clocks in [0, 7, 9] {
+        send(&mut p, 1, &[11, 0, 12, 0], true);
+        assert_eq!(receive(&mut p, clocks), None);
+    }
+    send(&mut p, 1, &[11, 0, 12, 0], false);
+    assert_eq!(receive(&mut p, 8), None);
+    p.poll(10);
+    send(&mut p, 1, &[11, 0, 12, 0], true);
+    p.poll(0);
+    assert_eq!(receive(&mut p, 8), None);
+    assert_eq!(read(&mut p, 4), None);
+    assert_eq!(read(&mut p, 12), Some(0x55));
+    assert!(p.render().is_none());
+}

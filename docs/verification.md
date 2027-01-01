@@ -170,6 +170,7 @@ USB Serial/JTAG emits newline-terminated records in the form
 | `dial` | GPIO number | 1 for pressed, 0 for released | Signed dial count |
 | `loss` | Dial GPIO number | Current edge count | Previously observed edge count |
 | `touch` | Contact count | X | Y |
+| [`panel` on R](experiments/display.md#register-readback) | MADCTL | COLMOD | Image mode |
 | `sync` | Received byte | Dial count | Touch state |
 
 [The test](../tests/firmware/diagnostic.test.ts) checks the exact transcript,
