@@ -70,6 +70,54 @@ In separate unit mutations, using the power-on window for pin reset
 overwrote hidden row 360, mirroring around 360 rows failed the boundary
 check and restarting RAMWRC overwrote the first pixel.
 
+## Pixel formats
+
+Rebuild the [diagnostic](../verification.md) with a temporary UART
+command on P. Acquire the panel bus and use polling transactions with
+the existing 8-bit command and 24-bit address phases. Compare these
+four-pixel vectors under INVON and MADCTL zero. Each group in the
+last column gives the expected preview RGB bytes in hex.
+
+| COLMOD | Bytes sent | Expected colours |
+| --- | --- | --- |
+| 55 | `8411 1967 F800 001F` | `84828C 182C39 FF0000 0000FF` |
+| 66 | `0480FC FF0307 54A840 7C8084` | `0482FF FF0004 55AA41 7D8286` |
+
+1. For each vector try opcode 02 then 32 (QIO data). Start at row 100,
+   set columns 120–125 and advance one row per window. For every split
+   inside pixel two, send RAMWR through the split with
+   `SPI_TRANS_CS_KEEP_ACTIVE`. Finish through pixel three without a
+   header (variable command and address lengths both zero). Release CS
+   and send pixel four with RAMWRC. Expect all four colours in order.
+2. After each held case, repeat the prefix on the next row with CS
+   released at the split. Send pixels three and four via RAMWRC.
+   Expect colours one, three and four starting at column 120. This
+   tests the [model choice](../hardware/display.md#pixel-formats).
+   Sitronix pp. 58–60, 69 and 191 leave recovery after a partial
+   QSPI pixel uncertain.
+3. With 66 still selected, issue SWRESET. Wait 130 ms, issue SLPOUT,
+   wait 130 ms, then send INVON and DISPON. Write the second vector
+   directly and the first after selecting 55. Repeat with a 20 ms low
+   GPIO18 pulse in place of SWRESET and quad data in place of single.
+   Release the bus. Capture the square after the P reply and send Q.
+
+On Apple Silicon with esp-emu 1.7.0 the [SPI messages][spi] preserved
+all 88 requests including startup, phase bytes, line counts and CS
+flags. Data arrives as bytes with no separate valid bit count. GPIO18
+went low then high twice. The next reply was `@F1 2 sync 81 0 0`.
+Before RGB666 support all 36 RGB666 pixels were missing and every
+other pixel matched. After decoding on write all 129,600 pixels matched,
+including the original diagnostic pair. The unmodified GUITION colour
+control above also passed.
+
+With unchanged expectations, dropping bit 2 in each RGB666 component
+changed 36 pixels, passing padding through changed six and clearing
+partial bytes at every chunk changed 18. Each fault also failed the
+[part tests](../../parts/st77916/src/tests.rs). Restoring the decoder
+passed both checks.
+
+[spi]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1918-L1992
+
 ## SPI routing
 
 Keep D0 on GPIO14. The [vendor archive](../hardware.md#reconciling-the-sources)

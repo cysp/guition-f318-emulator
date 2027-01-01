@@ -55,7 +55,9 @@ cannot be observed, record the gap rather than inferring it from a pixel.
   and account for masking by the circular aperture. Measure backlight
   and TE timing. For a two-pixel window send three distinct colours in
   one RAMWR, then repeat with the third in RAMWRC. Check whether the
-  first pixel changes in each case.
+  first pixel changes in each case. Repeat the [format probe](experiments/display.md#pixel-formats)
+  with enlarged patches, varying blue bit 2 and padding independently.
+  Check the next pixel after each CS interruption.
 
 - **Touch** — identify the fitted controller and firmware revision.
   Record its 7-bit address and ChipID at 0xA7. Capture GPIO8 alongside
