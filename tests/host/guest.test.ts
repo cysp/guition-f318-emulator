@@ -15,19 +15,26 @@ async function until(m: Machine, record: string, start = 0) {
   }
 }
 
-async function checkNvsBoot(m: Machine, count: number, reset?: "reset" | "reset --soft") {
+async function checkNvsBoot(
+  m: Machine,
+  reset?: { command: "reset" | "reset --soft"; previous: number[] },
+) {
   // Resets append to the same UART stream. Only inspect this boot.
   const start = reset ? m.serial.length : 0;
-  if (reset) await m.command(reset);
+  if (reset) await m.command(reset.command);
   await until(m, "Blob operations completed.", start);
 
   const boot = m.serial.slice(start);
   assert.doesNotMatch(boot, /^E \(\d+\) /m);
-  const entries = [...boot.matchAll(/nvs_blob_example: Array\[(\d+)\] = \d+\r?$/gm)];
+  const previous = reset?.previous ?? [];
+  const entries = [...boot.matchAll(/nvs_blob_example: Array\[(\d+)\] = (\d+)\r?$/gm)];
   assert.deepEqual(
     entries.map((entry) => Number(entry[1])),
-    Array.from({ length: count }, (_, i) => i),
+    Array.from({ length: previous.length + 1 }, (_, i) => i),
   );
+  const ticks = entries.map((entry) => Number(entry[2]));
+  assert.deepEqual(ticks.slice(0, -1), previous);
+  return ticks;
 }
 
 void test("NVS survives chip resets, stays private and starts fresh on restart", async (t) => {
@@ -41,15 +48,15 @@ void test("NVS survives chip resets, stays private and starts fresh on restart",
   });
 
   const a = await first.restart();
-  await checkNvsBoot(a, 1);
-  await checkNvsBoot(a, 2, "reset");
+  const a1 = await checkNvsBoot(a);
+  const a2 = await checkNvsBoot(a, { command: "reset", previous: a1 });
 
   const b = await second.restart();
-  await checkNvsBoot(b, 1);
-  await checkNvsBoot(a, 3, "reset --soft");
-  await checkNvsBoot(b, 2, "reset");
-  await checkNvsBoot(await first.restart(), 1);
-  await checkNvsBoot(b, 3, "reset");
+  const b1 = await checkNvsBoot(b);
+  await checkNvsBoot(a, { command: "reset --soft", previous: a2 });
+  const b2 = await checkNvsBoot(b, { command: "reset", previous: b1 });
+  await checkNvsBoot(await first.restart());
+  await checkNvsBoot(b, { command: "reset", previous: b2 });
 });
 
 async function checkRing(m: Machine, frames: number) {

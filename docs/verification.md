@@ -137,7 +137,7 @@ Run `npm run build`, `npm run guests` and then
 `.local/nvs-build/merged-binary.bin`. This is ESP-IDF 6.1’s unmodified
 [nvs_rw_blob example][nvs] with its default 2 MiB flash header. Each boot
 appends one 32-bit tick value to `storage:array_data` and commits it.
-The values can repeat. Check the indices on UART0 for each boot.
+The values can repeat. Check the indices and retained values on UART0.
 
 | Action | Session A entries | Session B entries |
 | --- | ---: | ---: |
@@ -146,8 +146,9 @@ The values can repeat. Check the indices on UART0 for each boot.
 | Software reset A, then chip reset B | 3 | 2 |
 | Restart A, then chip reset B | 1 | 3 |
 
-The test waits for the current boot’s completion line, checks the
-indices and compares the source image byte for byte after shutdown.
+The test waits for the current boot’s completion line, checks for one
+new entry with all previous values intact and compares the source
+image byte for byte after shutdown.
 [esp-emu keeps flash in memory across resets][flash]. Restart creates
 a new process from the session’s saved input. Neither action writes
 back to the source file.
@@ -170,8 +171,9 @@ byte-identical across operations on its peer. Erasing the virtual NVS
 partition before reset lost the second entry. Copying A’s three-entry
 partition to B before its reset produced four entries instead of two.
 Starting a new process with A’s three entries preserved gave four
-instead of one. All three controls failed the same test and it passed
-after restoration.
+instead of one. Flipping one bit of the first saved value before
+appending preserved the count but changed 0 to 1. All four controls
+failed the test and it passed after restoration.
 
 The example’s [unrelated float log][floats] reads two elements past
 the end of a two-element array. Ignore that line. A disposable build
