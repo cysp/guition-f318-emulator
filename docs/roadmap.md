@@ -4,17 +4,12 @@
 
 ### Priority order
 
-1. **Test card replacement and recovery.** Extend the [slot 0 read](verification.md#sdmmc)
-   to run again on command. [Eject][sd] the card, check for an error and
-   a serial reply, then insert a different read-only image. Reinitialise
-   and require the second image’s CRC at the same sectors. This detects
-   stale reads that a reboot with the same card would hide.
-2. **Check light sleep and wake.** Start with the [ESP-IDF example][sleep]
+1. **Check light sleep and wake.** Start with the [ESP-IDF example][sleep]
    and a timer. Add GPIO2 low as a wake source, compare dial B with dial A
    and require the wake cause, release and a subsequent UART0 response.
    [S31 wake support][wake] varies by source. Compare virtual sleep
    durations and leave current measurements for hardware.
-3. **Check factory media playback at different memory sizes.** Repeat the
+2. **Check factory media playback at different memory sizes.** Repeat the
    [factory playback](verification.md#factory-music-playback) at the
    [three PSRAM sizes](verification.md#factory-psram) through track end,
    replay and return to the menu. Check sample continuity, allocation
@@ -45,7 +40,6 @@ Before adding viewer controls, define how to pause command submission,
 handle outstanding input and recover control after a halt. A timed-out
 turn can still reach the guest on resume.
 
-[sd]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [sleep]: https://github.com/espressif/esp-idf/tree/fff9895c82d744c7237be8847347bdd1b07c6643/examples/system/light_sleep
 [wake]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/FEATURES.md#L132
 
@@ -69,7 +63,10 @@ from the [emulator captures](evidence/README.md).
   Check continuity from CARD1 to GPIO20–25 before driving the bus.
   With a known card, record CLK, CMD and D0–D3 during a four-bit read,
   compare the sector CRC and repeat without the card. A timeout alone
-  cannot distinguish a missing card from the wrong slot.
+  cannot distinguish a missing card from the wrong slot. Check whether
+  CARD1 pin 9 is unconnected and [replace the idle card](verification.md#replace-a-card-between-reads)
+  with one carrying different data. Measure recovery time and verify
+  the new CRC and a subsequent serial reply without rebooting.
 - **Input** — measure dial direction, contact polarity, pulse width and
   bounce. Compare GPIO2 polling and interrupt dispatch with ESP-IDF and
   [esp-hal](verification.md#rust-interrupt-control), including a UART
