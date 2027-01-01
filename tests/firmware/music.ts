@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { checkCodecFormats, recording, type Trace } from "./native.ts";
+
 // Four stereo cases, then the same signal with inverted polarity.
 // Keep each pair for 128 frames and mark each block with a different amplitude.
-function track() {
-  const pcm = Buffer.alloc(96 * 1024 * 4);
-  for (let block = 0; block < 96; block++) {
+function track(blocks: number) {
+  const pcm = Buffer.alloc(blocks * 1024 * 4);
+  for (let block = 0; block < blocks; block++) {
     // Give each block a distinct in-phase level so repeats and skips are visible.
     const level = 4000 + block * 100;
     const pairs = [
@@ -43,8 +45,8 @@ function track() {
 
 // Populate a private copy of the blank FAT16 volume built by tools/build.ts.
 // Cluster 2 holds MUSIC. TEST.WAV occupies consecutive clusters from 3.
-export function musicCard() {
-  const { header, pcm } = track();
+export function musicCard(blocks = 96) {
+  const { header, pcm } = track(blocks);
   const card = readFileSync("dist/resources/card.img");
   const sector = card.readUInt16LE(11);
   const cluster = sector * card.readUInt8(13);
@@ -84,4 +86,48 @@ const gain = 10 ** (-11.5 / 20);
 export function speakerSample(frame: number) {
   const level = Math.round((4000 + 100 * Math.floor(frame / 1024)) * gain);
   return [1064, -532, 0, level, -1064, 532, 0, -level][Math.floor(frame / 128) % 8];
+}
+
+// I2sOut timestamps mark the end of each buffer, including silent ones.
+// At fixed 44.1 kHz allow one frame for timestamp rounding and scheduling.
+function checkCadence(trace: Trace) {
+  let previous: number | undefined;
+  for (const { part, msg, t_ns } of trace) {
+    if (part !== "codec" || !msg.I2sOut) continue;
+    if (previous !== undefined) {
+      const elapsed = ((t_ns - previous) * 44100) / 1e9;
+      const frames = msg.I2sOut.pcm.length / 4;
+      assert(Math.abs(elapsed - frames) <= 1, "I²S timing discontinuity at " + t_ns + " ns");
+    }
+    previous = t_ns;
+  }
+}
+
+export function musicBursts(trace: Trace, wav: Buffer, pcm: Buffer) {
+  checkCodecFormats(trace, 44100);
+  checkCadence(trace);
+  const { wire, speaker } = recording(trace, wav, 44100);
+
+  // Every fixture frame has at least one nonzero channel. Opposite
+  // channels cancel in mono, so delimit bursts on stereo silence.
+  const bursts = [];
+  let start;
+  let active = 0;
+  for (let frame = 0; frame < wire.length / 4; frame++) {
+    const stereo = wire.readUInt32LE(4 * frame);
+    const mono = speaker.readInt16LE(2 * frame);
+    if (stereo === 0) {
+      assert.equal(mono, 0);
+      if (start !== undefined) bursts.push({ start, end: frame, length: frame - start });
+      start = undefined;
+      continue;
+    }
+    start ??= frame;
+    const source = active % (pcm.length / 4);
+    assert.equal(stereo, pcm.readUInt32LE(4 * source), "I²S frame " + source);
+    assert.equal(mono, speakerSample(source), "speaker frame " + source);
+    active++;
+  }
+  assert.equal(start, undefined, "expected silence after playback");
+  return bursts;
 }
