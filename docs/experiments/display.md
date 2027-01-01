@@ -56,7 +56,12 @@ with USB Serial/JTAG. After `ready`, send one G per step below, wait for
    pin reset. Send Q and require `@F1 12 sync 81 0 0`. Restore the guest
    and rebuild.
 
-All 107 SPI transfers matched across runs. Before the fix SWRESET lost
+Repeat with only Command2 D2 changed from 68 to 86 hex (390 gates).
+Of 107 display transfers, only that byte changed. All eleven images
+matched the 360-gate run. This confirms the model ignores gate count.
+It gives no evidence of where the glass starts.
+
+With D2 fixed at 68 hex, all 107 SPI transfers matched across runs. Before the fix SWRESET lost
 white and left red at (313,151). With the fix white appeared at (208,303)
 and red at (208,313). Pin reset preserved both and placed the new red at
 (314,151). Clearing only MADCTL misplaced both markers. Clearing only

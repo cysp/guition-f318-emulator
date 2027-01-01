@@ -52,6 +52,11 @@ power-on RAM as random. Only RGB565 writes
 are implemented. Select that format after power-on or hardware reset.
 Reset delays are not enforced.
 
+For writes past a full window, p. 119 describes counter wrap and p. 191
+says to ignore excess RAMWRC pixels. The model stops the write and
+counts overflow as unsupported. Whether excess RAMWR pixels overwrite
+the start of the window remains open.
+
 ## From transfer to preview
 
 1. **Decode the write.** The model accepts a four-byte header on one data
