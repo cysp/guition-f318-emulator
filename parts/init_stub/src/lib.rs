@@ -224,10 +224,47 @@ mod tests {
         part.write(&[0xf3, 0]);
         part.write(&[0x46, 0x97]);
         assert_eq!(part.read(0x46), 0x97);
+        part.write(&[0x25, 0x6a]);
         part.write(&[0, 0x80]);
+        assert_eq!(part.read(0x25), 0x06);
         assert_eq!(part.read(0x46), 0xbf);
         part.write(&[0xfd, 0, 0]);
         assert_eq!(part.transfer(&[0xfd], 2).data, [0x83, 0x89]);
+    }
+
+    #[test]
+    fn adc_polarity_changes_independently_without_restarting_the_tones() {
+        let mut part = device(0x10);
+        part.write(&[0xf3, 0]);
+        part.write(&[0, 1]);
+        part.write(&[0x72, 0x10, 0x10]);
+        part.write(&[0x20, 0x60]);
+        part.on_input("set:mic1-hz=1000");
+        part.on_input("set:mic2-hz=1000");
+        part.on_i2s_format(
+            &I2sFormat {
+                receive: true,
+                channels: 2,
+                bits: 16,
+                sample_rate_hz: 16000,
+            },
+            0,
+        );
+        // Drain 50 whole cycles. Each subsequent poll adds one half-cycle.
+        part.poll(0).unwrap();
+        for (now, control, left, right) in [
+            (500_000, 0x4a, -10000i16, 10000i16),
+            (1_000_000, 0x6a, 10000, 10000),
+            (1_500_000, 0x2a, 10000, -10000),
+            (2_000_000, 0x0a, -10000, -10000),
+        ] {
+            part.write(&[0x25, control]);
+            let Some(esp_part::Payload::I2sIn(input)) = part.poll(now).unwrap().payload else {
+                panic!("expected microphone PCM");
+            };
+            let pair = [left.to_le_bytes(), right.to_le_bytes()].concat();
+            assert_eq!(input.pcm, pair.repeat(8), "0x25 = {control:#04x}");
+        }
     }
 
     #[test]

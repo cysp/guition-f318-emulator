@@ -14,15 +14,16 @@ behaviour to the guest.
 
 ## Before hardware arrives
 
-### Next experiment — ADC polarity
+### Next experiment — ADC OSR volume
 
-The [codec](../parts/init_stub/src/es8389.rs) ignores the independent
-ADC output inversion bits in 0x25 ([Everest Rev 1.0][codec], p. 23).
-V1.0 wrote 0x04 then 0x0A, leaving both clear. Feed the same tone to
-both channels and toggle bits 6 and 5 independently. Compare signed
-pairs in the guest after draining the input lead. Check the initial
-phase at the part boundary because [a phase-independent CRC](verification.md#capture-in-32-bit-slots)
-can miss inversion. Keep channel copy off to isolate polarity.
+With [ADC polarity verified in emulation](verification.md#adc-output-polarity),
+check the shared ADC OSR volume at 0x26 ([Everest Rev 1.0][codec], p. 23).
+The [model](../parts/init_stub/src/es8389.rs) applies only 0x27 and
+0x28. The ZIP ES8389 driver writes 0xBF at startup and selects values
+including 0xB7 from its clock table. Trace V1.0 and the ZIP microphone
+example, then vary 0x26 alone at fixed clocks and with independent
+channel gains. Distinguish level changes from compensation for the
+oversampling ratio before applying another gain to synthetic inputs.
 
 [codec]: https://atta.szlcsc.com/upload/public/pdf/source/20250902/D83DF6C36B2B03B18C523F480A71BD56.pdf#page=23
 

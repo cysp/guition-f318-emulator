@@ -64,6 +64,7 @@ impl Codec {
     fn reset(regs: &mut [u8]) {
         regs[..0xf2].fill(0);
         regs[0] = 0xfe;
+        regs[0x25] = 0x06;
         regs[0x27..=0x28].fill(0xbf);
         regs[0x46..=0x47].fill(0xbf);
         regs[0xfd..=0xfe].copy_from_slice(&[0x83, 0x89]);
@@ -209,10 +210,13 @@ impl Codec {
                 continue;
             }
             let index = if regs[0x24] & 0x80 != 0 { 0 } else { ch };
+            // ADC1_180C and ADC2_180C invert the selected outputs.
+            let inverted = regs[0x25] & (0x40 >> ch) != 0;
             let magnitude = 10000.0 * volume(regs[0x27 + index]);
             for (i, pair) in pcm.chunks_exact_mut(frame.bytes()).enumerate() {
                 let half = (self.sent + i as u64) * u64::from(2 * hz) / u64::from(frame.rate_hz);
-                let v = if half % 2 == 0 { magnitude } else { -magnitude };
+                let negative = (half % 2 != 0) ^ inverted;
+                let v = if negative { -magnitude } else { magnitude };
                 // The synthetic source has 16 bits of precision. Preserve the
                 // sign bit at the MSB and pad wider containers with low zeros.
                 frame.write(pair, ch, i32::from(sample(v)) << 16);
