@@ -355,6 +355,7 @@ void test("SDMMC reads four-bit slot 0, detects removal and reads the replacemen
     ],
     { card: a.card, replacement: b.card, console: "usb-jtag" },
   );
+  records(stdout); // Check USB framing before comparing the interleaved reports.
   assert.deepEqual(stdout.match(/^(?:SDMMC|@F1) .+$/gm), [
     a.report,
     want[0],
@@ -365,6 +366,7 @@ void test("SDMMC reads four-bit slot 0, detects removal and reads the replacemen
     "@F1 3 sync 83 0 0",
     "@F1 4 sync 90 0 0",
   ]);
+  assert.doesNotMatch(stdout, /conflict found for GPIO\[23\]/);
 });
 
 void test("empty SDMMC slot times out and the guest still answers USB", (t) => {

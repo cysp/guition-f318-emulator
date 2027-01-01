@@ -376,6 +376,11 @@ even if card initialisation times out. On sheet `PWR`, CARD1 pin 2
 The [BSP][sd-bsp] also disables card detect. The guest discovers an
 empty slot when it probes.
 
+ESP-IDF 6.1 [drives D3 high][sd-d3] during setup. [Slot removal][sd-remove]
+disables that output but leaves its GPIO reservation. Both reprobes
+warned of a GPIO23 conflict until the diagnostic called
+[`gpio_reset_pin`][sd-reset] after teardown. Both CRCs stayed the same.
+
 The SDMMC test uses one running guest. Only sectors 7 and 8 differ
 between images A and B. Wait for each reply before the next step.
 
@@ -421,6 +426,9 @@ and probe CLK, CMD and D0–D3 during a read before claiming physical support.
 [default-slot]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/include/driver/sdmmc_default_configs.h#L25-L32
 [sd-bsp]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L122-L147
 [sd-release]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/legacy/src/sdmmc_host.c#L155-L170
+[sd-d3]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1376-L1395
+[sd-remove]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L377-L405
+[sd-reset]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_driver_gpio/src/gpio.c#L496-L515
 [sd-control]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
 [bm]: https://github.com/espressif/esp-board-manager/blob/a00b85b22c28831693529a6af01a1f842529ae3b/esp_board_manager/devices/dev_fs_fat/dev_fs_fat_sub_sdmmc.c#L55-L89
 [sd-ll]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_sd/esp32s31/include/hal/sdmmc_ll.h#L91

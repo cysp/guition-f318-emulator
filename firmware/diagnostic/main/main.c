@@ -160,6 +160,9 @@ static void probe_sdmmc(void) {
     printf("SDMMC init %s\n", esp_err_to_name(err));
   }
   ESP_ERROR_CHECK(sdmmc_host_deinit_slot(host.slot));
+  // ESP-IDF 6.1 reserves D3 as a GPIO to enter SD mode. Slot teardown
+  // disables its output but leaves that reservation for the next probe.
+  ESP_ERROR_CHECK(gpio_reset_pin(slot.d3));
 }
 
 static uint8_t read_go(i2c_master_dev_handle_t haptic) {
