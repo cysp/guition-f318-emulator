@@ -256,6 +256,16 @@ function playback(trace: Trace, wav: Buffer) {
   assert(!speaker.subarray(frame * 2).some(Boolean));
 }
 
+const widths = [
+  [16, 16],
+  [16, 32],
+  [24, 24],
+  [24, 32],
+  [32, 32],
+] as const;
+const codecFormats = [0x60, 0, 0x80];
+const matrix = widths.flatMap((width) => codecFormats.map(() => width));
+
 // The 1 and 2 kHz inputs repeat together every 16 frames at 16 kHz.
 // DMA can start anywhere in the cycle. Check the entire 256-frame window.
 function microphoneCrcs(bytes: number) {
@@ -304,7 +314,7 @@ void test("ES8389 stereo capture in 16-, 24- and 32-bit slots, channel copy, gai
   const reads = checkRegisters(stdout, "RX");
   assert.deepEqual(
     reads.map((r) => [r.data, r.slot]),
-    widths.flatMap((w) => [w, w, w]),
+    matrix,
   );
   for (const { data, length, crc } of reads) {
     assert.equal(length, 256 * 2 * (data / 8));
@@ -315,7 +325,7 @@ void test("ES8389 stereo capture in 16-, 24- and 32-bit slots, channel copy, gai
   assert.deepEqual(transfers[0], { write: [0xfd], read: [0x83, 0x89] });
   assert.deepEqual(
     transfers.filter(({ write }) => write[0] === 0x20).map(({ write }) => write[1]),
-    [0x60, 0x62, ...widths.flatMap(() => [0x60, 0, 0x80])],
+    [0x60, 0x62, ...widths.flatMap(() => codecFormats)],
   );
   checkCodecFormats(trace, 16000);
   playback(trace, speaker());
@@ -612,14 +622,6 @@ void test("esp-hal falling IRQ limitation isolated with upstream pushbutton", (t
   }
 });
 
-const widths = [
-  [16, 16],
-  [16, 32],
-  [24, 24],
-  [24, 32],
-  [32, 32],
-] as const;
-
 function txFrames(bits: number) {
   return bits === 24 ? 96 : 64;
 }
@@ -673,7 +675,7 @@ void test("ES8389 playback separates TX data, slot and DAC word widths", (t) => 
   const writes = checkRegisters(stdout, "TX");
   assert.deepEqual(
     writes.map((w) => [w.data, w.slot]),
-    [...widths.flatMap((w) => [w, w, w]), ...Array.from({ length: 8 }, () => [32, 32])],
+    [...matrix, ...Array.from({ length: 8 }, () => [32, 32])],
   );
   for (const { data, length, crc } of writes) {
     const pcm = txBuffer(data);
@@ -712,7 +714,7 @@ function* txPackets(trace: Trace) {
   }
 }
 
-function checkTxSamples(trace: Trace, speaker: Buffer, writes: { data: number; slot: number }[]) {
+function checkTxSamples(trace: Trace, speaker: Buffer, writes: { data: number }[]) {
   // Round and saturate each gained channel before truncating the mean toward zero.
   const high = [2330, -4515, 0, 4660, -1, 0, 1, 0];
   const full = [2330, -4514, 0, 4661, 0, 0, 2, 0];
@@ -737,7 +739,7 @@ function checkTxSamples(trace: Trace, speaker: Buffer, writes: { data: number; s
     { controls: wide, mono: full },
   ];
   // Three DAC settings per configuration before the final controls.
-  const restarts = new Set([3, 6, 9, 12]);
+  const restarts = new Set(widths.slice(1).map((_, i) => (i + 1) * codecFormats.length));
   let frame = 0,
     burst = 0,
     last = 0;

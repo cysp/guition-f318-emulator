@@ -420,10 +420,11 @@ with 24_FILL_EN clear means three bytes. At 32 clocks per slot TX
 left alignment adds low zeros and RX left alignment retains the high
 24 bits. Neither operation adds a fourth byte to memory.
 ESP-IDF 6.1 [sizes DMA][dma] by valid bytes per active channel.
-Use [96 frames][frames] (a multiple of three) and [384 × Fs][clock]
+Use 96 frames ([a multiple of three][frames]) and [384 × Fs][clock]
 for 24-bit data. At 16 kHz this gives nominal 6.144 MHz MCLK and BCLK
-divisors 8 and 6. The driver checks MCLK multiple divisibility by three for a 24-clock
-slot even though its diagnostic names the data width.
+divisors 8 and 6. The [driver][clock] checks that the MCLK multiple is
+divisible by three for a 24-clock slot even though its error names
+the data width.
 
 **Transport.** Both directions reported 24 bits and stereo at 16 kHz
 in both slot configurations. Changing just the slot produced no new
@@ -433,8 +434,10 @@ decodes each serial word length independently. No converter resolution
 or physical clock accuracy follows from this.
 
 **Duplex control.** In a disposable guest open both channels together
-at 24/32, set 0x20 and 0x40 to zero and GPIO49 high. Alternate a burst
-and a settled read twice. HP_SYS_CLKRST I2S0 TX/RX CTRL0 read
+at 24/32, set 0x20 and 0x40 to zero and GPIO49 high. As in `duplex`,
+initialise RX first so ESP-IDF assigns TX the slave role (CONF bit 3).
+Enable TX then RX. Alternate a burst and a settled read twice.
+HP_SYS_CLKRST I2S0 TX/RX CTRL0 read
 `00000031`/`00000831`, DIV_CTRL0 both `08bc0401`. Both writes,
 all 3,360 mono samples, both reads (CRC `004f601b`) and sync 81 matched.
 Then set bit 16 of both CONF registers after initialisation, before
@@ -543,7 +546,9 @@ of the sixth 256-frame buffer. Decode the fields as for TX. The
 interleaved bytes independently, allowing any starting phase of the
 16-frame cycle. This cannot establish absolute polarity. Shifting by
 eight frames inverts the 1 kHz tone and leaves the 2 kHz tone unchanged.
-The test also checks the acknowledged ADC writes and next serial reply.
+The test checks the acknowledged ADC writes in order and the next
+serial reply. The tones fit every ADC width, so their CRCs alone cannot
+identify which setting was active during a read.
 
 **Isolation runs.** On Apple Silicon, use a disposable copy of the
 [diagnostic](../firmware/diagnostic/main/audio.c). In separate boots,
