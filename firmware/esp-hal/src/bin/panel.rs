@@ -6,7 +6,7 @@ use esp_hal::{
     Blocking,
     delay::Delay,
     gpio::{Level, Output, OutputConfig},
-    i2c::master::I2c,
+    i2c::master::{Error, I2c},
     main,
     peripherals::{GPIO, IO_MUX},
     spi::master::{Address, Command, DataMode, Spi},
@@ -59,6 +59,14 @@ impl Panel<'_> {
         result.unwrap();
     }
 
+    fn wake(&mut self, delay: &Delay) {
+        self.write(0x11, &[0]);
+        delay.delay_millis(125);
+        self.write(0x3a, &[0x55]);
+        self.write(0x21, &[0]);
+        self.write(0x29, &[0]);
+    }
+
     fn row(&mut self, x: u16, y: u16, data: &[u8]) {
         let [xh, xl] = x.to_be_bytes();
         let [end_h, end_l] = (x + data.len() as u16 / 2 - 1).to_be_bytes();
@@ -67,6 +75,36 @@ impl Panel<'_> {
         self.write(0x2b, &[yh, yl, yh, yl]);
         self.write(0x2c, data);
     }
+}
+
+fn probe_resets<'d>(
+    panel: &mut Panel<'_>,
+    bus: &mut I2c<'_, Blocking>,
+    touch: &mut Output<'d>,
+    lcd: &mut Output<'d>,
+    delay: &Delay,
+) {
+    bus.write(0x5au8, &[3, 6]).unwrap();
+    for (pin, reset, color) in [(9, touch, [0, 31]), (18, lcd, [255, 255])] {
+        reset.set_low();
+        delay.delay_millis(20);
+        let mut id = [0];
+        let chip = match bus.write_read(0x15u8, &[0xa7], &mut id) {
+            Ok(()) => i16::from(id[0]),
+            Err(Error::AcknowledgeCheckFailed(_)) => -1,
+            Err(err) => panic!("{err}"),
+        };
+        // Select RGB565 so a leaked write cannot hide behind the RGB666 reset default.
+        panel.write(0x3a, &[0x55]);
+        panel.row(180, 180, &color);
+        let mut library = [0];
+        bus.write_read(0x5au8, &[3], &mut library).unwrap();
+        println!("D13 RESET {pin} {chip} {}", library[0]);
+        delay.delay_millis(50);
+        reset.set_high();
+        delay.delay_millis(120);
+    }
+    panel.wake(delay);
 }
 
 #[main]
@@ -95,11 +133,7 @@ fn main() -> ! {
         .with_sio3(p.GPIO17);
     let mut panel = Panel { spi, cs };
     report_pins();
-    panel.write(0x11, &[0]);
-    delay.delay_millis(125);
-    panel.write(0x3a, &[0x55]);
-    panel.write(0x21, &[0]);
-    panel.write(0x29, &[0]);
+    panel.wake(&delay);
     panel.row(179, 180, &[0xf8, 0, 0x07, 0xe0]);
     println!("D13 PANEL");
 
@@ -139,6 +173,15 @@ fn main() -> ! {
         if uart.read_ready() {
             let mut b = [0u8; 1];
             if uart.read(&mut b).unwrap() == 1 {
+                if b[0] == b'I' {
+                    probe_resets(
+                        &mut panel,
+                        &mut bus,
+                        &mut touch_reset,
+                        &mut lcd_reset,
+                        &delay,
+                    );
+                }
                 println!("D13 RX {:02x}", b[0]);
             }
         }

@@ -610,6 +610,71 @@ void test("esp-hal panel follows polled touch and answers UART after release", (
   checkWrites(trace, ops, true);
 });
 
+void test("esp-hal touch and display resets isolate SPI and shared I²C devices", (t) => {
+  const { stdout, trace, pixels } = run(
+    t,
+    panel,
+    [
+      wait("D13 ID 181"),
+      serial("I"),
+      wait("D13 RESET 9 "),
+      snap("touch"),
+      wait("D13 RESET 18 "),
+      snap("display"),
+      wait("D13 RX 49"),
+      snap("awake"),
+      cmd("part touch input down:261,151"),
+      wait("D13 TOUCH 1"),
+      cmd("part touch input up"),
+      wait("D13 TOUCH 0"),
+      serial("Q"),
+      wait("D13 RX 51"),
+      delay(20),
+    ],
+    { console: "uart0" },
+  );
+  assert.deepEqual(halLines(stdout), [
+    "D13 PANEL",
+    "D13 ID 181",
+    "D13 RESET 9 -1 6",
+    "D13 RESET 18 181 6",
+    "D13 RX 49",
+    "D13 TOUCH 1 261 151",
+    "D13 TOUCH 0 0 0",
+    "D13 RX 51",
+  ]);
+
+  // Confirm the writes reached the panel inside each separate low interval.
+  let released = -1;
+  for (const [pin, hi, lo] of [
+    [9, 0, 31],
+    [18, 255, 255],
+  ] as const) {
+    const low = trace.findLastIndex(
+      ({ msg }) => msg.GpioLevel?.pin === pin && !msg.GpioLevel.level,
+    );
+    const high = trace.findLastIndex(
+      ({ msg }) => msg.GpioLevel?.pin === pin && msg.GpioLevel.level,
+    );
+    assert(low > released && high > low);
+    released = high;
+    const held = trace.slice(low + 1, high);
+    checkWrites(held, [[0x3a, 0x55], ...pixelWrite(180, 180, hi, lo)], true);
+    const touch = held.filter((e) => e.part === "touch" && e.msg.BusReply);
+    assert.deepEqual(
+      touch.map(({ msg }) => [msg.BusReply?.ack, msg.BusReply?.data]),
+      pin === 9 ? [[false, []]] : [[true, [181]]],
+    );
+    assert.deepEqual(i2c(held, "haptic", 0, 0x5a), [{ write: [3], read: [6] }]);
+  }
+  assert(pixels("touch").equals(image("one")), "blue write during touch reset");
+  assert(
+    pixels("display").equals(Buffer.alloc(360 * 360 * 4, Buffer.from([0, 0, 0, 255]))),
+    "blank during display reset",
+  );
+  assert(pixels("awake").equals(image("one")), "retained blue marker after display reset");
+});
+
 const ready = ["D13 HAL READY V1", "D13 RX 51"];
 
 void test("esp-hal polling observes both edges and responds after release", (t) => {
