@@ -14,16 +14,17 @@ behaviour to the guest.
 
 ## Before hardware arrives
 
-### Next experiment — packed 24-bit I²S
+### Next experiment — ADC reference slots
 
-The [playback probe](verification.md#playback-in-32-bit-slots) established
-two- and four-byte containers. Before extending the codec further, check
-whether ESP-IDF and esp-emu agree on three-byte packing. Compare signed
-stereo words with distinct bytes in 24- and 32-clock slots. Check
-TX_24_FILL_EN, valid bits, DMA length, rate and actual trace bytes
-against S31 TRM table 30.5-1. Use a frame count divisible by three
-and a compatible MCLK multiple. Establish whether padding or precision
-is lost upstream before deciding what the part can support.
+[Packed stereo](verification.md#packed-24-bit-stereo) reaches the guest in
+both slot widths. [Factory V1.0](audio-clocks.md#what-the-guests-selected)
+also enables serial TDM and DAC reference insertion. The model currently
+sends just the two microphones. Determine what the guest can receive
+before adding slots. Compare the factory register sequence with a duplex
+diagnostic using distinct microphone tones and a counted playback pattern.
+Toggle 0x23 bit 7 and 0xF0 bit 3 independently. Check the controller's
+slot mask, clocks, trace channel count and guest DMA bytes. Require
+independent evidence for reference placement, gain and delay.
 
 ### Revisit when prerequisites change
 
@@ -104,7 +105,7 @@ the [emulator captures](evidence/README.md).
 - **Audio clocks and capture** — on confirmed wiring, compare data
   directions, MCLK, BCLK and WS with the [programmed rates](audio-clocks.md#what-the-guests-selected).
   Compare the active slots on the wire with the raw receive buffer for
-  both 16- and 32-bit slots. With a known input word, check which bits
+  16-, 24- and 32-bit slots. With a known input word, check which bits
   survive 16-bit capture in 32-bit slots with RX_LEFT_ALIGN set and
   cleared. Stimulate each microphone opening separately
   to check channel mapping, polarity and analogue gain steps. With the
