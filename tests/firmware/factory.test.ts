@@ -1,23 +1,10 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { musicCard } from "./music.ts";
-import {
-  recording,
-  checkCodecFormats,
-  cmd,
-  delay,
-  snap,
-  wait,
-  run,
-  i2c,
-  type Trace,
-} from "./native.ts";
+import { checkMenu, factoryImage, hash, openMenu, playMusic, tap, turn } from "./factory.ts";
+import { musicCard, speakerSample } from "./music.ts";
+import { recording, checkCodecFormats, delay, snap, wait, run, i2c, type Trace } from "./native.ts";
 import { region, reference } from "./references.ts";
-
-const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 function contacts(trace: Trace) {
   const [probe, id, ...samples] = i2c(trace, "touch", 0, 0x15);
@@ -64,22 +51,8 @@ function checkTurns(trace: Trace) {
   assert.deepEqual(frames, ["25", "26", "25", "26", "27", "26", "25", "touch", "25"]);
 }
 
-const turn = (pin: string) => cmd("part dial input " + pin);
-const tap = (x: number, y = 75) => [
-  cmd("part touch input down:" + x + "," + y),
-  delay(143),
-  cmd("part touch input up"),
-  delay(400),
-];
-
 void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
-  const image = ".local/factory.bin";
-  assert.equal(
-    hash(readFileSync(image)),
-    "06ea060e3bdc13fb0d24d276c26ba07de89e2e52dfe32b8f6859d406bafbfe6f",
-  );
-
-  const { stdout, stderr, trace, pixels } = run(t, image, [
+  const { stdout, stderr, trace, pixels } = run(t, factoryImage(), [
     wait("BOOT_FINISHED", "5s"),
     delay(1300),
     snap("clock"),
@@ -94,7 +67,7 @@ void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
     turn("a"),
     delay(400),
     snap("decrease"),
-    ...["b", "b", "a", "a"].map(turn),
+    ...(["b", "b", "a", "a"] as const).map(turn),
     delay(800),
     snap("end"),
     ...tap(125),
@@ -163,39 +136,10 @@ void test("factory V1.0 timer, ordered burst and touch reports", (t) => {
   ]);
 });
 
-const openMenu = [
-  wait("BOOT_FINISHED", "5s"),
-  delay(1300),
-  ...Array.from({ length: 11 }, (_, i) =>
-    cmd(
-      "part touch input " +
-        (i ? "move" : "down") +
-        ":180," +
-        (342 - 25 * i) +
-        " after " +
-        (60 + 18 * i),
-    ),
-  ),
-  cmd("part touch input up after 275"),
-  delay(1100),
-];
-
 void test("clock swipe opens menu with a sampled trajectory", (t) => {
-  const { pixels, trace } = run(t, ".local/factory.bin", [...openMenu, snap("menu")]);
+  const { pixels, trace } = run(t, factoryImage(), [...openMenu, snap("menu")]);
 
-  const data = pixels("menu");
-  const icons = [];
-  for (const [x, y, n, h] of [
-    [143, 10, 76, 60],
-    [15, 152, 55, 56],
-    [287, 152, 55, 56],
-  ] as const)
-    for (let j = y; j < y + h; j++)
-      icons.push(data.subarray((j * 360 + x) * 4, (j * 360 + x + n) * 4));
-  assert.equal(
-    hash(Buffer.concat(icons)),
-    "d1ccfd1c4f30d3fb1da6805430268f372d35a4c298ec26af9b451ed8ffd5db95",
-  );
+  checkMenu(pixels("menu"), "clock");
 
   const samples = contacts(trace);
   assert.deepEqual(samples.pop(), [0, 0, 0, 0, 0]);
@@ -246,19 +190,10 @@ function checkPlaybackControls(trace: Trace) {
 
 void test("factory WAV playback follows linked DAC gain and the mono speaker mix", (t) => {
   const { card, pcm } = musicCard();
-  const { stdout, trace, speaker } = run(
-    t,
-    ".local/factory.bin",
-    [
-      ...openMenu,
-      ...tap(278, 80),
-      delay(1500),
-      turn("b"),
-      wait("DAC: Playing : /music/TEST.WAV", "2s"),
-      delay(500),
-    ],
-    { card, audio: true },
-  );
+  const { stdout, trace, speaker } = run(t, factoryImage(), [...playMusic, delay(500)], {
+    card,
+    audio: "controls",
+  });
   assert.match(stdout, /File search finished, found :1 files/);
   checkCodecFormats(trace, 44100);
   checkPlaybackControls(trace);
@@ -271,20 +206,12 @@ void test("factory WAV playback follows linked DAC gain and the mono speaker mix
   assert(active.length / 4 >= 44100 * 0.4, "expected at least 400 ms of playback");
   assert(active.equals(pcm.subarray(0, active.length)), "I²S must match the WAV payload");
 
-  // 0xa8 is 23 half-dB steps below unity. Both DACs use this gain.
-  // R55 and R56 give equal weight to the two channels with CN3 empty.
-  const gain = 10 ** (-11.5 / 20);
   assert(!mono.subarray(0, first / 2).some(Boolean));
-  for (let block = 0; block * 4096 < active.length; block++) {
-    const level = Math.round((4000 + 100 * block) * gain);
-    const expected = [1064, -532, 0, level, -1064, 532, 0, -level];
-    const end = Math.min((block + 1) * 1024, active.length / 4);
-    for (let frame = block * 1024; frame < end; frame++) {
-      assert.equal(
-        mono.readInt16LE(first / 2 + frame * 2),
-        expected[Math.floor(frame / 128) % 8],
-        "speaker frame " + frame,
-      );
-    }
+  for (let frame = 0; frame < active.length / 4; frame++) {
+    assert.equal(
+      mono.readInt16LE(first / 2 + frame * 2),
+      speakerSample(frame),
+      "speaker frame " + frame,
+    );
   }
 });

@@ -4,11 +4,12 @@
 
 ### Priority order
 
-1. **Check factory media playback at different memory sizes.** Repeat the
-   [factory playback](verification.md#factory-music-playback) at the
-   [three PSRAM sizes](verification.md#factory-psram) through track end,
-   replay and return to the menu. Check sample continuity, allocation
-   errors and the next input. Keep factory assets and captures local.
+1. **Isolate the [factory playback pause](verification.md#factory-psram).**
+   At 16 MiB, compare a single B pulse with a second pulse during audio
+   or after silence. Align GPIO edges, I²S samples and serial output.
+   Then vary only the track length across the observed split point.
+   Check whether the pause follows elapsed time, buffered frames or
+   input timing before changing the dial or codec model.
 
 ### Revisit when prerequisites change
 
@@ -80,7 +81,10 @@ from the [emulator captures](evidence/README.md).
   analogue gain steps. Check BCLK, WS and the active recording slots
   against the [GUITION format request](guition.md#recording).
   Replay the [factory WAV test](verification.md#factory-music-playback)
-  at volume 70. Check GPIO49 shutdown at U11 CTRL, verify CN3 switching
+  at volume 70. Record dial edges and I²S through the
+  [pause and replay sequence](verification.md#factory-psram) to check
+  whether one turn finishes the track on hardware.
+  Check GPIO49 shutdown at U11 CTRL, verify CN3 switching
   and compare the two headphone channels with the speaker mix. Measure
   attenuation and cancellation before drawing conclusions about loudness.
 - **Power** — confirm [R14/R21 and GPIO51](hardware.md#switched-supply-and-adc).

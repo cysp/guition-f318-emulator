@@ -269,7 +269,7 @@ void test("ES8389 independent microphones, channel copy, gain, mute and mono spe
       wait("@F1 2 sync 81"),
       delay(20),
     ],
-    { console: "usb-jtag", audio: true },
+    { console: "usb-jtag", audio: "controls" },
   );
   assert.deepEqual(records(stdout), [want[0], "@F1 1 sync 65 0 0", "@F1 2 sync 81 0 0"]);
   assert.deepEqual(stdout.match(/^(?:ES8389|ADC[12]) .+$/gm), [
