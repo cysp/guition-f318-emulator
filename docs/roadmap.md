@@ -4,7 +4,26 @@
 
 ### Priority order
 
-1. **Check whether [factory repeat mode](verification.md#factory-player-controls)
+1. **Check the [audio clock configurations](hardware.md#audio-wiring)
+   in GUITION's ZIP examples.** Run the standalone ES8389 example
+   before enabling the demo player. Compare GPIO44–49, codec 0x02,
+   sample rate and slot width with [factory and BSP readback](verification.md#guest-pad-readback).
+   Use distinct input tones and compare raw I²S with codec output.
+   In a disposable diagnostic vary only the codec clock source, then
+   only MCLK routing. Identify which impossible clock combinations
+   still pass before proposing any validation. Keep these runs virtual.
+2. **Check what [touch](hardware.md#touch) firmware actually requires.**
+   Compare GUITION's CST816 driver and V1.0 with the same press, move
+   and release. Change only the simulated chip ID, then separately vary
+   INT duration and scan phase. Check I²C reads and resulting pixels.
+   Distinguish a rejected ID from a missed interrupt or a polling path.
+3. **Check [SD pin ownership](verification.md#does-the-card-require-a-routed-clock)
+   across teardown.** Inspect the ESP-IDF release path. Read the dedicated
+   selector and GPIO24 configuration before init, after deinit and after
+   reclaiming CLK as GPIO. Compare slot 0, slot 1 and no card. A CRC can
+   pass with CLK disconnected. Require a separate GPIO observation before
+   claiming that the pad is available for another peripheral.
+4. **Check whether [factory repeat mode](verification.md#factory-player-controls)
    depends on the audio format.** Keep list repeat and the same dial
    sequence. Compare two short generated MP3s with the WAV control.
    Verify each file alone before testing for a transition. Require
@@ -42,6 +61,12 @@ Confirm flash and PSRAM capacities. Apply the same stimuli to the emulator
 and the board, state the tolerances and keep physical measurements separate
 from the [emulator captures](evidence/README.md).
 
+- **USB** — verify [both data pairs](hardware.md#usb-c-orientation)
+  by continuity. Record plug orientation, HID setting and enumeration
+  with the same data cable both ways. Check serial replies with a
+  hardware-safe USB Serial/JTAG echo guest. Only after resolving the
+  [audio wiring](hardware.md#audio-wiring), compare file transfer
+  enumeration in the factory application.
 - **Display** — check [SPI2 D on GPIO11 and GPIO14](display.md#spi-routing)
   before and after touch bus setup with a hardware-safe guest. Compare
   [D3 on GPIO17 with touch reset on GPIO9](guition.md#display-and-touch)
@@ -53,6 +78,7 @@ from the [emulator captures](evidence/README.md).
   offset and inversion. Measure backlight and TE timing.
 - **SDMMC** — resolve the [slot 0 vs slot 1 discrepancy](verification.md#can-the-same-pins-select-either-slot).
   Check continuity from CARD1 to GPIO20–25 before driving the bus.
+  Record CTYPE, the dedicated selector and both groups' mux settings.
   With a known card, record CLK, CMD and D0–D3 during a four-bit read,
   compare the sector CRC and repeat without the card. A timeout alone
   cannot distinguish a missing card from the wrong slot. Check whether
@@ -67,15 +93,17 @@ from the [emulator captures](evidence/README.md).
 - **Light sleep** — compare [timer and GPIO2 wake](verification.md#light-sleep)
   with the actual dial pulse widths. Measure sleep current, wake latency
   and contact bounce. Record the wake mask, release and next UART reply.
-- **WS2812** — confirm LED13 orientation and [ring order and colour](verification.md#ws2812-ring).
+- **WS2812** — compare [predicted LED positions](hardware.md#ring-placement)
+  with a one-LED chase, then check [ring order and colour](verification.md#ws2812-ring).
   Measure data pulses and reset low time on GPIO61 with non-DMA RMT and
   factory V1.0 separately. Check the shared BOOT line across reset.
 - **DRV2605L** — confirm U13, actuator type and feedback register at power-up.
   Capture [GO on I²C](verification.md#drv2605l) for waits, individual LRA
   effects, cancellation and retrigger. Compare GO timing with actual motion
   before replacing the model’s nominal effect duration.
-- **Audio** — check [GPIO45, GPIO47, R22 and LRCK continuity](hardware.md#audio-wiring)
-  before driving I²S. Measure clocks and data directions. Stimulate each
+- **Audio** — check [GPIO45, GPIO47, GPIO48, R22 and LRCK continuity](hardware.md#audio-wiring)
+  before booting an image that drives I²S, including V1.0. Measure clocks
+  and data directions on a confirmed configuration. Stimulate each
   microphone opening separately to check channel mapping, polarity and
   analogue gain steps. Check BCLK, WS and the active recording slots
   against the [GUITION format request](guition.md#recording).
