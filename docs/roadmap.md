@@ -9,12 +9,7 @@
    a serial reply, then insert a different read-only image. Reinitialise
    and require the second image’s CRC at the same sectors. This detects
    stale reads that a reboot with the same card would hide.
-2. **Check light sleep and wake.** Start with the [ESP-IDF example][sleep]
-   and a timer. Add GPIO2 low as a wake source, compare dial B with dial A
-   and require the wake cause, release and a subsequent UART0 response.
-   [S31 wake support][wake] varies by source. Compare virtual sleep
-   durations and leave current measurements for hardware.
-3. **Check factory media playback at different memory sizes.** Repeat the
+2. **Check factory media playback at different memory sizes.** Repeat the
    [factory playback](verification.md#factory-music-playback) at the
    [three PSRAM sizes](verification.md#factory-psram) through track end,
    replay and return to the menu. Check sample continuity, allocation
@@ -46,8 +41,6 @@ handle outstanding input and recover control after a halt. A timed-out
 turn can still reach the guest on resume.
 
 [sd]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#host-control-channel
-[sleep]: https://github.com/espressif/esp-idf/tree/fff9895c82d744c7237be8847347bdd1b07c6643/examples/system/light_sleep
-[wake]: https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/FEATURES.md#L132
 
 ## When the board arrives
 
@@ -75,6 +68,9 @@ from the [emulator captures](evidence/README.md).
   [esp-hal](verification.md#rust-interrupt-control), including a UART
   response after the interrupt. Confirm the touch controller's 7-bit
   address and ID, coordinates, interrupt timing and release.
+- **Light sleep** — compare [timer and GPIO2 wake](verification.md#light-sleep)
+  with the actual dial pulse widths. Measure sleep current, wake latency
+  and contact bounce. Record the wake mask, release and next UART reply.
 - **WS2812** — confirm LED13 orientation and [ring order and colour](verification.md#ws2812-ring).
   Measure data pulses and reset low time on GPIO61 with non-DMA RMT and
   factory V1.0 separately. Check the shared BOOT line across reset.
