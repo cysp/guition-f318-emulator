@@ -196,10 +196,10 @@ between ES8389 pins 4 and 9. With power off, check those resistances
 and trace pins 4, 9, 10 and 11 to GPIO48, 45, 46 and 47 respectively.
 Record the board revision before applying any of these configurations.
 
-The [emulator][claim] routes I²S by data pad and does not require clock
-waveforms. Even the [diagnostic](verification.md#es8389) passes with
-MCLK disabled and the codec clock selector left at its MCLK default.
-Treat it as a sample and control test only.
+The [clock comparison](audio-clocks.md) checks the ZIP microphone
+and music projects against both guests. The [emulator][claim] routes
+I²S by data pad. The diagnostic passes even when the requested master
+clock is missing.
 
 ### Speaker and headphones
 

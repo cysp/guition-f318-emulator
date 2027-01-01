@@ -4,26 +4,18 @@
 
 ### Priority order
 
-1. **Check the [audio clock configurations](hardware.md#audio-wiring)
-   in GUITION's ZIP examples.** Run the standalone ES8389 example
-   before enabling the demo player. Compare GPIO44–49, codec 0x02,
-   sample rate and slot width with [factory and BSP readback](verification.md#guest-pad-readback).
-   Use distinct input tones and compare raw I²S with codec output.
-   In a disposable diagnostic vary only the codec clock source, then
-   only MCLK routing. Identify which impossible clock combinations
-   still pass before proposing any validation. Keep these runs virtual.
-2. **Check what [touch](hardware.md#touch) firmware actually requires.**
+1. **Check what [touch](hardware.md#touch) firmware actually requires.**
    Compare GUITION's CST816 driver and V1.0 with the same press, move
    and release. Change only the simulated chip ID, then separately vary
    INT duration and scan phase. Check I²C reads and resulting pixels.
    Distinguish a rejected ID from a missed interrupt or a polling path.
-3. **Check [SD pin ownership](verification.md#does-the-card-require-a-routed-clock)
+2. **Check [SD pin ownership](verification.md#does-the-card-require-a-routed-clock)
    across teardown.** Inspect the ESP-IDF release path. Read the dedicated
    selector and GPIO24 configuration before init, after deinit and after
    reclaiming CLK as GPIO. Compare slot 0, slot 1 and no card. A CRC can
    pass with CLK disconnected. Require a separate GPIO observation before
    claiming that the pad is available for another peripheral.
-4. **Check whether [factory repeat mode](verification.md#factory-player-controls)
+3. **Check whether [factory repeat mode](verification.md#factory-player-controls)
    depends on the audio format.** Keep list repeat and the same dial
    sequence. Compare two short generated MP3s with the WAV control.
    Verify each file alone before testing for a transition. Require
@@ -103,7 +95,10 @@ from the [emulator captures](evidence/README.md).
   before replacing the model’s nominal effect duration.
 - **Audio** — check [GPIO45, GPIO47, GPIO48, R22 and LRCK continuity](hardware.md#audio-wiring)
   before booting an image that drives I²S, including V1.0. Measure clocks
-  and data directions on a confirmed configuration. Stimulate each
+  and data directions on a confirmed configuration. Compare with the
+  [programmed rates](audio-clocks.md#what-the-guests-selected). Check
+  whether the V1.0 ADC stream includes a DAC reference by playing a
+  distinct signal with the microphones quiet. Stimulate each
   microphone opening separately to check channel mapping, polarity and
   analogue gain steps. Check BCLK, WS and the active recording slots
   against the [GUITION format request](guition.md#recording).
