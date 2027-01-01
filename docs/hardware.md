@@ -65,10 +65,14 @@ contact bounce or minimum physical pulse width.
 
 ## Touch
 
-The [CST816 part](../parts/cst816/src/lib.rs) uses SDA on GPIO10, SCL on
-GPIO11, INT on GPIO8 and active-low reset on GPIO9. Read register `0xA7`
-for ID `0xB5`. A read from `0x02` returns the contact count followed by
-big-endian X and Y coordinates. A read from zero returns the 15-byte report
+Sheet `PWR` connects FPC2 pins 1–4 to INT, reset, SDA and SCL on GPIO8–11.
+The [CST816 part](../parts/cst816/src/lib.rs) uses active-low reset.
+It returns `0xB5` at `0xA7`. This is a simulated ID. The [register
+description, pp. 1–2](https://files.waveshare.com/wiki/common/CST816S_register_declaration.pdf)
+names ChipID without specifying its value. GUITION’s archived
+`esp_lcd_touch_cst816s.c` reads the count from `0x02` followed by X and Y,
+each with four high bits then eight low bits.
+A read from zero returns the 15-byte report
 used by the factory firmware. Continued reads share one sample.
 
 The part samples one contact every 10 ms of virtual time and pulses INT low

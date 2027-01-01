@@ -352,8 +352,10 @@ The [blocking guest](../firmware/esp-hal/src/bin/panel.rs) uses GPIO13
 for [chip select](display.md#rust-chip-select-and-data-direction) and
 polls I²C0 on GPIO10/11 independently of the interrupt probe.
 
-1. Check the [red and green pair](display.md#independent-checks) at
-   `D13 PANEL` without waiting for touch.
+1. Check the guest's pin readback, display registration, seven SPI writes
+   and [red and green pair](display.md#independent-checks) at `D13 PANEL`
+   without waiting for touch. Substituting `(0x02, DataMode::SingleTwoDataLines)`
+   for `(0x32, DataMode::Quad)` preserved the pixels but failed the opcode check.
 2. Expect ID 181 at 7-bit address 0x15, a white marker at (261, 151),
    then (152, 267), then only the original pair. After release send Z
    and expect `D13 RX 5a`. The test compares the raw touch reports,

@@ -112,6 +112,13 @@ The [Rust guest](verification.md#rust-display-and-touch) drives GPIO13
 as an [active-low GPIO][gpio-cs] around each blocking transfer. With
 esp-hal 1.3.0 and esp-emu 1.7.0 this separated two causes of a blank screen.
 
+On sheet `PWR`, SCK and CS run from GPIO12 and GPIO13 through RN4 to
+FPC2 pins 8 and 9. D0–D3 follow on pins 10–13. The [BSP display
+configuration][panel-config] selects CS on GPIO13 and RGB565 big-endian
+pixels. [Sitronix, pp. 68–72][sitronix] assigns D0 to both input and
+output. A one-line write and a quad write can draw the same colours,
+so the diagnostic checks the opcode and data width as well as the image.
+
 **No requests reached the display with controller CS.** To reproduce,
 in a disposable copy of `panel.rs` remove the `cs` field, its initialisation
 and both level changes. Add `.with_cs(p.GPIO13)` after `.with_sck(p.GPIO12)`.
@@ -132,12 +139,16 @@ the same board with controller CS. Touch and UART worked in all four runs.
 | `0x3e` | CS0 | 19 | 4/4 |
 
 **With GPIO CS, all 19 requests arrived but the panel rejected setup.**
-[esp-hal sets SIO][hal-sio] for `DataMode::Single`. The model rejected
+[esp-hal sets SIO][hal-sio] for `DataMode::Single`, [sharing the data
+pin for both directions][s31-sio]. The model rejected
 every transfer marked `three_wire`, even writes with no receive phase.
 Switching just the parameter mode to `SingleTwoDataLines` restored the
 four frames. Accepting write-only transfers in the model produced the
 same result with `Single`. The guest uses the released HAL unchanged.
 
+[panel-config]: https://github.com/Guition-JC/Guition/blob/df479feaa903231bcdd60217b66647a6c8fce183/components/board/guition_boards/jc3636f318/board_devices.yaml#L37-L72
+[sitronix]: https://dl.espressif.com/AE/esp-iot-solution/ST77916_SPEC_V1.0.pdf
+[s31-sio]: https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/soc/esp32s31/register/soc/spi_reg.h#L345-L352
 [gpio-cs]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L578-L588
 [slot]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1913-L1918
 [sio]: https://github.com/espressif/esp-emulator/blob/v1.7.0/proto/esp_cosim.proto#L1987-L1989

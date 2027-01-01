@@ -49,15 +49,12 @@ const plan = [
   delay(100),
 ];
 
-function spiRouting(t: TestContext, stdout: string, trace: Trace, clockAndCS: string) {
-  const pins = stdout.match(/^SPI pins .+$/gm) ?? [];
-  assert.equal(pins.length, 2);
-  for (const row of pins) {
-    t.diagnostic(row);
-    assert(row.endsWith(" " + clockAndCS + " 14:1/55 15:1/54 16:1/57 17:1/56"), row);
-  }
-  assert.match(pins[1] ?? "", /^SPI pins 11:1\/68 /);
+function checkPins(t: TestContext, row: string, clockAndCS: string) {
+  t.diagnostic(row);
+  assert(row.endsWith(" " + clockAndCS + " 14:1/55 15:1/54 16:1/57 17:1/56"), row);
+}
 
+function checkRegistration(trace: Trace) {
   const registration = trace.find((e) => e.part === "display" && e.msg.Register);
   assert.partialDeepStrictEqual(registration?.msg.Register?.claims, [
     {
@@ -66,6 +63,14 @@ function spiRouting(t: TestContext, stdout: string, trace: Trace, clockAndCS: st
       },
     },
   ]);
+}
+
+function spiRouting(t: TestContext, stdout: string, trace: Trace, clockAndCS: string) {
+  const pins = stdout.match(/^SPI pins .+$/gm) ?? [];
+  assert.equal(pins.length, 2);
+  for (const row of pins) checkPins(t, row, clockAndCS);
+  assert.match(pins[1] ?? "", /^SPI pins 11:1\/68 /);
+  checkRegistration(trace);
 
   // GPIO11 can also select SPI2 D until touch takes it for SCL.
   const firstRead = trace.findIndex((e) => e.part === "touch" && e.msg.BusRequest?.op.I2c);
@@ -87,6 +92,14 @@ function spiLines(t: TestContext, trace: Trace, phase: "before" | "after") {
   }
   for (const report of reports) t.diagnostic(report);
   assert.deepEqual(widths, new Set([1, 4]));
+}
+
+function pixelWrite(x: number, y: number, high: number, low: number) {
+  return [
+    [0x2a, x >> 8, x & 255, x >> 8, x & 255],
+    [0x2b, y >> 8, y & 255, y >> 8, y & 255],
+    [0x2c, high, low],
+  ];
 }
 
 function traceCheck(lines: Trace) {
@@ -131,11 +144,7 @@ function traceCheck(lines: Trace) {
     ] as const
   ).entries()) {
     if (i === 2) ops.push([53, 0]);
-    ops.push(
-      [42, x >> 8, x & 255, x >> 8, x & 255],
-      [43, y >> 8, y & 255, y >> 8, y & 255],
-      [44, h, l],
-    );
+    ops.push(...pixelWrite(x, y, h, l));
   }
 
   checkWrites(lines, ops, false);
@@ -398,8 +407,22 @@ function halLines(s: string) {
 const panel = ".local/panel.bin";
 const initialPair = [wait("D13 PANEL", "2s"), snap("zero")];
 
+const initialWrites = [
+  [0x11, 0],
+  [0x3a, 0x55],
+  [0x21, 0],
+  [0x29, 0],
+  [0x2a, 0, 179, 0, 180],
+  [0x2b, 0, 180, 0, 180],
+  [0x2c, 0xf8, 0, 7, 0xe0],
+];
+
 void test("esp-hal panel draws the pair before touch setup", (t) => {
-  const { pixels } = run(t, panel, initialPair, { console: "uart0" });
+  const { stdout, trace, pixels } = run(t, panel, initialPair, { console: "uart0" });
+
+  checkPins(t, stdout.match(/^SPI pins .+$/m)?.[0] ?? "", "12:0/0 13:1/256");
+  checkRegistration(trace);
+  checkWrites(trace, initialWrites, true);
   assert(pixels("zero").equals(image("zero")), "red and green pair");
 });
 
@@ -427,30 +450,19 @@ void test("esp-hal panel follows polled touch and answers UART after release", (
     ],
     { console: "uart0" },
   );
+
   assert.deepEqual(halLines(stdout), ["D13 PANEL", "D13 ID 181", ...events, "D13 RX 5a"]);
   for (const name of ["zero", "down", "moved", "up"] as const)
     assert(pixels(name).equals(image(name)), name);
   spiRouting(t, stdout, trace, "12:0/0 13:1/256");
   checkTouch(trace, ["181", "0,0,0,0,0", "1,1,5,0,151", "1,0,152,1,11", "0,0,0,0,0"]);
-  const ops = [
-    [0x11, 0],
-    [0x3a, 0x55],
-    [0x21, 0],
-    [0x29, 0],
-    [0x2a, 0, 179, 0, 180],
-    [0x2b, 0, 180, 0, 180],
-    [0x2c, 0xf8, 0, 7, 0xe0],
-  ];
+
+  const ops = [...initialWrites];
   for (const [x, y] of [
     [261, 151],
     [152, 267],
   ] as const) {
-    for (const byte of [255, 0])
-      ops.push(
-        [0x2a, x >> 8, x & 255, x >> 8, x & 255],
-        [0x2b, y >> 8, y & 255, y >> 8, y & 255],
-        [0x2c, byte, byte],
-      );
+    for (const byte of [255, 0]) ops.push(...pixelWrite(x, y, byte, byte));
   }
   checkWrites(trace, ops, true);
 });

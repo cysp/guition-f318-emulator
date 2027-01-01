@@ -111,13 +111,14 @@ fn main() -> ! {
     let mut id = [0];
     bus.write_read(0x15u8, &[0xa7], &mut id).unwrap();
     println!("D13 ID {}", id[0]);
+
     let mut previous = None;
     loop {
         let mut data = [0; 5];
         bus.write_read(0x15u8, &[2], &mut data).unwrap();
         let [count, xh, xl, yh, yl] = data;
-        let x = u16::from_be_bytes([xh, xl]);
-        let y = u16::from_be_bytes([yh, yl]);
+        let x = u16::from_be_bytes([xh & 0x0f, xl]);
+        let y = u16::from_be_bytes([yh & 0x0f, yl]);
         let current = (count != 0).then_some((x, y));
         if previous != current {
             if let Some((px, py)) = previous {
@@ -134,6 +135,7 @@ fn main() -> ! {
             println!("D13 TOUCH {count} {x} {y}");
             previous = current;
         }
+
         if uart.read_ready() {
             let mut b = [0u8; 1];
             if uart.read(&mut b).unwrap() == 1 {
